@@ -1,0 +1,89 @@
+cmake_minimum_required(VERSION 3.24)
+project(mujoco_site_testbed VERSION 0.1.0 LANGUAGES CXX)
+
+option(SITE_TESTBED_BUILD_TESTS "Build the tests (GoogleTest is downloaded if missing)" ${PROJECT_IS_TOP_LEVEL})
+# The simulation's speed is part of what it is for: optimize unless the caller chose a build type.
+if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+include(GNUInstallDirs)
+include(cmake/Dependencies.cmake)
+
+# MuJoCo's library, headers and license install with the package unless MuJoCo came from MUJOCO_ROOT.
+if(MUJOCO_ROOT)
+  set(install_mujoco_default OFF)
+else()
+  set(install_mujoco_default ON)
+endif()
+option(SITE_TESTBED_INSTALL_MUJOCO "Install MuJoCo's library, headers and license with the package" ${install_mujoco_default})
+
+set(SITE_TESTBED_SHARE ${CMAKE_INSTALL_DATADIR}/mujoco_site_testbed)
+# the installed data relative to the installed library: a moved install still finds it
+file(RELATIVE_PATH lib_to_data ${CMAKE_INSTALL_FULL_LIBDIR} ${CMAKE_INSTALL_FULL_DATADIR}/mujoco_site_testbed)
+
+# The test bed: robot profile, plant, frames and run log.
+add_library(site_testbed SHARED
+  src/paths.cpp src/frames.cpp src/run_log.cpp src/pacer.cpp src/movers.cpp src/base_drive.cpp src/arm_servo.cpp
+  src/robot_profile.cpp)
+target_include_directories(site_testbed PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+target_link_libraries(site_testbed
+  PUBLIC mujoco::mujoco Eigen3::Eigen nlohmann_json::nlohmann_json
+  PRIVATE yaml-cpp::yaml-cpp ZLIB::ZLIB ${CMAKE_DL_LIBS})
+target_compile_options(site_testbed PRIVATE -Wall -Wextra -Wpedantic)
+set_source_files_properties(src/paths.cpp PROPERTIES COMPILE_DEFINITIONS
+  "SITE_TESTBED_SOURCE_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/data\";SITE_TESTBED_LIB_TO_DATA=\"${lib_to_data}\";SITE_TESTBED_BUILD_PATTERN=\"${MID360_PATTERN_FILE}\"")
+set_target_properties(site_testbed PROPERTIES INSTALL_RPATH "$ORIGIN")  # MuJoCo's library beside it
+add_dependencies(site_testbed mid360_scan_pattern)
+
+install(TARGETS site_testbed EXPORT site_testbed_targets
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(DIRECTORY data/ DESTINATION ${SITE_TESTBED_SHARE})
+install(FILES ${MID360_PATTERN_FILE} ${SITE_TESTBED_PATTERN_LICENSE} DESTINATION ${SITE_TESTBED_SHARE}/lidar)
+if(SITE_TESTBED_INSTALL_MUJOCO)
+  get_target_property(mujoco_library mujoco::mujoco IMPORTED_LOCATION)
+  get_filename_component(mujoco_lib_dir ${mujoco_library} DIRECTORY)
+  get_filename_component(mujoco_root ${mujoco_lib_dir} DIRECTORY)
+  install(DIRECTORY ${mujoco_lib_dir}/ DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    FILES_MATCHING PATTERN "libmujoco.so*" PATTERN "cmake" EXCLUDE PATTERN "pkgconfig" EXCLUDE)
+  install(DIRECTORY ${mujoco_root}/include/mujoco DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+  install(FILES ${mujoco_root}/LICENSE ${mujoco_root}/THIRD_PARTY_NOTICES DESTINATION ${SITE_TESTBED_SHARE}/mujoco)
+endif()
+include(CMakePackageConfigHelpers)
+install(EXPORT site_testbed_targets NAMESPACE site_testbed:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/mujoco_site_testbed)
+configure_package_config_file(cmake/mujoco_site_testbedConfig.cmake.in
+  ${CMAKE_CURRENT_BINARY_DIR}/mujoco_site_testbedConfig.cmake
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/mujoco_site_testbed
+  PATH_VARS CMAKE_INSTALL_LIBDIR CMAKE_INSTALL_INCLUDEDIR)
+write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/mujoco_site_testbedConfigVersion.cmake
+  COMPATIBILITY SameMinorVersion)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/mujoco_site_testbedConfig.cmake
+  ${CMAKE_CURRENT_BINARY_DIR}/mujoco_site_testbedConfigVersion.cmake
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/mujoco_site_testbed)
+
+if(SITE_TESTBED_BUILD_TESTS)
+  include(CTest)
+endif()
+if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
+  find_package(GTest QUIET)
+  if(NOT GTest_FOUND)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)  # never install the fetched GoogleTest with this project
+    set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(googletest URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz
+      URL_HASH SHA256=7b42b4d6ed48810c5362c265a17faebe90dc2373c885e5216439d37927f02926 DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(googletest)
+  endif()
+  include(GoogleTest)
+  foreach(name paths frames movers base_drive robot_profile)
+    add_executable(test_${name} test/test_${name}.cpp)
+    target_link_libraries(test_${name} PRIVATE site_testbed GTest::gtest_main yaml-cpp::yaml-cpp)
+    target_compile_definitions(test_${name} PRIVATE
+      SOURCE_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data" PROFILE_YAML="${CMAKE_CURRENT_SOURCE_DIR}/data/robot/profile.yaml"
+      BUILD_PATTERN="${MID360_PATTERN_FILE}")
+    gtest_discover_tests(test_${name} DISCOVERY_TIMEOUT 60)
+  endforeach()
+endif()

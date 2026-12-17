@@ -1,0 +1,25 @@
+@PACKAGE_INIT@
+# find_package(mujoco_site_testbed) gives site_testbed::site_testbed. MuJoCo comes from this package's own install when
+# it carries one; otherwise the caller defines mujoco::mujoco first.
+# the paths first: the dependencies' own config files reset PACKAGE_PREFIX_DIR
+set(_site_testbed_libdir "@PACKAGE_CMAKE_INSTALL_LIBDIR@")
+set(_site_testbed_includedir "@PACKAGE_CMAKE_INSTALL_INCLUDEDIR@")
+include(CMakeFindDependencyMacro)
+find_dependency(Eigen3 NO_MODULE)
+find_dependency(nlohmann_json 3)
+if(NOT TARGET mujoco::mujoco)
+  find_library(_site_testbed_mujoco NAMES mujoco PATHS "${_site_testbed_libdir}" NO_DEFAULT_PATH NO_CACHE)
+  if(NOT _site_testbed_mujoco)
+    set(${CMAKE_FIND_PACKAGE_NAME}_FOUND FALSE)
+    set(${CMAKE_FIND_PACKAGE_NAME}_NOT_FOUND_MESSAGE "no MuJoCo in this install: define mujoco::mujoco first")
+    return()
+  endif()
+  add_library(mujoco::mujoco SHARED IMPORTED)
+  set_target_properties(mujoco::mujoco PROPERTIES IMPORTED_LOCATION "${_site_testbed_mujoco}"
+    INTERFACE_INCLUDE_DIRECTORIES "${_site_testbed_includedir}")
+  unset(_site_testbed_mujoco)
+endif()
+unset(_site_testbed_libdir)
+unset(_site_testbed_includedir)
+include("${CMAKE_CURRENT_LIST_DIR}/site_testbed_targets.cmake")
+check_required_components(mujoco_site_testbed)

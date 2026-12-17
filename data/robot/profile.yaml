@@ -1,0 +1,100 @@
+# Robot profile of the mobile manipulator (a skid-steer base, a six-joint arm carrying a 1.2 m panel, a Livox Mid-360).
+# File references are relative to this file. tools/generate_robot_model.py turns the URDF and this profile into
+# robot.xml and robot_wheels.xml.
+robot: mobile_manipulator
+urdf: mobile_manipulator.urdf                                             # generated from description/urdf
+payload_json: payload.json                                                # payload box, mass, qualified poses
+model: robot.xml                                                          # generated, beside this file: the planar base
+model_wheels: robot_wheels.xml                                            # generated: the base on its wheels
+arm_joints: [shoulder_pan_joint, shoulder_lift_joint, elbow_joint, wrist_1_joint, wrist_2_joint, wrist_3_joint]
+# Static-torque limits (N m, null = none).
+torque_limits_nm: [null, 96.0, 54.0, 24.0, 18.0, 12.0]
+
+base:
+  # The skid-steer controller's limiter: clamp, chassis rate limits, the stale-command watchdog.
+  limits: {v_max_fwd: 0.8, v_max_rev: 0.5, w_max: 0.8, accel: 0.5, decel: 0.8, yaw_accel: 0.8, yaw_decel: 1.2,
+           stale_s: 0.5}
+  # Breakaway from rest (measured on the robot's simulated base).
+  # From rest the base stays until |v| or |omega| exceeds linear / yaw; it is at rest again below rest_*.
+  breakaway: {linear_mps: 0.0375, yaw_radps: 0.07, rest_linear_mps: 0.01, rest_yaw_radps: 0.02}
+  # Planar velocity servo on base_x / base_y / base_yaw (realistic mode, planar base), force-limited by the wheels'
+  # torque: four 20 N m wheel drives over the 0.14 m radius (571 N), times the 0.32 m half track for the yaw (183 N m).
+  servo_kv: [20000.0, 20000.0, 6000.0]
+  drive_force_limit_n: 571.4
+  drive_torque_limit_nm: 182.9
+  # The skid-steer mapping: wheel radius, effective track (yaw), the operating wheel-speed cap (common scaling; the
+  # URDF's hard limit is 18 rad/s). The effective track is measured in MuJoCo on the wheels base (the yaw rate a
+  # commanded turn achieves).
+  wheel_radius_m: 0.14
+  effective_track_m: 3.0
+  wheel_speed_max: 8.0
+  # The wheel motors on the wheels base: a stiff velocity loop (N m s/rad), clamped at the URDF effort (85 N m).
+  wheel_kv: 80.0
+
+arm:
+  # Servo gains by rule: per joint kp = I w^2, kd = 2 zeta I w, I the joint-space inertia's diagonal (armature
+  # included) at `pose`, w = 2 pi bandwidth_hz; the plant resolves them at reset (see `assumptions`).
+  gain_rule: {bandwidth_hz: 10.0, zeta: 1.0, pose: carry}
+  # Rotor inertia through the gearbox (kg m^2): an assumption (see `assumptions`), checked at +-50 %.
+  armature: [0.5, 0.5, 0.3, 0.1, 0.1, 0.1]
+  # The URDF's joint damping (N m s/rad) and friction (N m); the servo's feedforward covers both.
+  damping: [2.0, 2.2, 1.8, 0.9, 0.8, 0.6]
+  frictionloss: [0.3, 0.25, 0.2, 0.12, 0.1, 0.08]
+  gravity_ff: true
+  motion_ff: true
+  # the joint trajectory controller's update rate (config/controllers.yaml) and the per-joint cap on the realized
+  # acceleration the motion feedforward uses (the arm's joint acceleration limits)
+  jtc_rate_hz: 50.0
+  ff_accel_limit: [2.0, 1.5, 2.0, 3.0, 3.0, 4.0]
+
+lidar:
+  site: livox_frame
+  rate_hz: 10.0
+  points_per_scan: 20000
+  min_range_m: 0.1
+  max_range_m: 70.0
+  sigma_m: 0.02
+  dropout: 0.0
+  # sweep: each 2 ms step casts its slice from the sensor's pose then (a real Mid-360's motion distortion); instant: a
+  # whole scan at once (no distortion)
+  scan_mode: sweep
+  # static boxes and the ground through a bounding volume tree when every static geom is a box or a plane, MuJoCo's rays
+  # for the robot, the panel and the movers: the same hits for less cost on large sites; false: MuJoCo's rays for
+  # everything
+  static_bvh: true
+
+ideal:
+  breakaway: false
+
+realistic:
+  # The realistic mode (contacts, servos, delays). The planar-base values below are used only with base_model planar.
+  base_model: wheels
+  # The ground on the wheels base: friction (MuJoCo combines a pair by its larger coefficient: the ground and the
+  # wheels both carry mu), the elliptic friction cone and its impedance ratio
+  contact: {mu: 0.6, impratio: 10.0}
+  # transport and drive delays: the command to the base and to the arm, the state from the base (odometry) and from the
+  # arm (joint states)
+  base_command_delay_s: 0.0
+  arm_command_delay_s: 0.03
+  base_state_delay_s: 0.0
+  arm_state_delay_s: 0.0
+  base_lag_s: [0.0, 0.0]
+  base_slip: [1.0, 1.0]
+  # a friction feedforward starts every command: no static breakaway in the realistic base
+  base_breakaway: false
+  # The skid map: achieved / commanded speed and yaw rate by the inner wheels' share |omega| (b_eff / 2) / |v|
+  # (piecewise linear between the knots), and the yaw factor when turning in place
+  base_skid:
+    share: [0.0]
+    v: [1.0]
+    w: [1.0]
+    w_in_place: 1.0
+
+# The realistic mode's assumptions: what the URDF does not specify, with the source or reasoning and the range it was
+# checked over.
+assumptions:
+  ground_mu: {value: 0.6, source: "rubber tyre on concrete or compacted ground, typical 0.6-0.8", checked: [0.4, 0.8]}
+  arm_armature: {value: [0.5, 0.5, 0.3, 0.1, 0.1, 0.1], source: "gear ratio^2 x rotor inertia for harmonic-drive joints (ratio 100-160, rotor 0.1-1e-4 kg m^2)", checked: "+-50 %"}
+  arm_bandwidth_hz: {value: 10.0, source: "joint position loop of a geared arm: stable to 30 Hz, well damped to 15 Hz", checked: [5.0, 40.0]}
+  wheel_kv: {value: 80.0, source: "the stiffest wheel velocity loop whose base follows the 0.5 m/s^2 ramp within 0.02 m/s on MuJoCo's soft contact; 20 cannot turn the base", checked: "x0.5, x2"}
+  torque_speed: {value: flat, source: "no motor data; the URDF efforts at every speed"}
