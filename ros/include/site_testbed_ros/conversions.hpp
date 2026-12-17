@@ -1,6 +1,6 @@
 #pragma once
 // The plant's state and scans as ROS 2 messages: names, frames and layouts for Nav2, MoveIt and the collision monitor
-// (a Livox driver's point layout for the scans).
+// (UnitySensors' point layout for the scans, below).
 
 #include <array>
 #include <string>

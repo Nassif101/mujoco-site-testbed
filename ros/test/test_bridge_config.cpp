@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <string>
 
+#include <rosgraph_msgs/msg/clock.hpp>
+
 #include "site_testbed_ros/bridge.hpp"
 
 namespace str = site_testbed_ros;
@@ -23,6 +25,15 @@ str::BridgeConfig ok()
   return c;
 }
 
+// The /clock publishers of `node` itself (another process in the ROS domain may publish /clock too).
+size_t own_clock_publishers(const rclcpp::Node & node)
+{
+  size_t n = 0;
+  for (const auto & info : node.get_publishers_info_by_topic("/clock"))
+    n += info.node_name() == node.get_name() && info.node_namespace() == node.get_namespace();
+  return n;
+}
+
 // The bridge's std::invalid_argument for `c`, checked to come before any publisher of the node.
 std::string refusal(const str::BridgeConfig & c)
 {
@@ -33,14 +44,16 @@ std::string refusal(const str::BridgeConfig & c)
   } catch (const std::invalid_argument & e) {
     what = e.what();
   }
-  EXPECT_EQ(node->count_publishers("/clock"), 0u);
-  EXPECT_EQ(node->get_topic_names_and_types().count("/clock"), 0u);
+  EXPECT_EQ(own_clock_publishers(*node), 0u);
   return what;
 }
+
 }  // namespace
 
 TEST(BridgeConfig, RefusesWhatItCannotRunWith)
 {
+  auto other = std::make_shared<rclcpp::Node>("another_clock");
+  auto other_clock = other->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 10);
   str::BridgeConfig c = ok();
   c.clock_hz = 0.0;
   EXPECT_NE(refusal(c), "");
@@ -72,8 +85,10 @@ TEST(BridgeConfig, RunsWithoutARunDirectory)
   auto node = std::make_shared<rclcpp::Node>("bridge_config_run_test");
   str::BridgeConfig c = ok();
   c.run_dir = "";
+  auto other = std::make_shared<rclcpp::Node>("another_clock");
+  auto other_clock = other->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 10);
   str::PlantBridge bridge(node, c);  // the plant loads; nothing to record into
-  EXPECT_EQ(node->count_publishers("/clock"), 1u);
+  EXPECT_EQ(own_clock_publishers(*node), 1u);
 }
 
 int main(int argc, char ** argv)

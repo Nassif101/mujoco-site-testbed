@@ -27,7 +27,7 @@ TruthRecorder::~TruthRecorder()
   if (finished_) return;
   try {
     write();
-  } catch (...) {  // a destructor must not throw; the file is then missing, which the runner reports
+  } catch (...) {  // a destructor must not throw; the file is then missing
   }
 }
 

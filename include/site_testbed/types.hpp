@@ -76,7 +76,7 @@ struct SceneBox
   double roll = 0.0, pitch = 0.0;
 };
 
-// A scenario mover (ScenarioMoverMotion.cs): a box walking start -> end on the ground.
+// A scenario mover (a worker): a box walking start -> end on the ground.
 struct MoverSpec
 {
   std::string name;

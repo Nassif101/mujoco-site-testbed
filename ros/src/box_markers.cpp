@@ -1,7 +1,6 @@
 #include "site_testbed_ros/box_markers.hpp"
 
 #include <Eigen/Geometry>
-#include <map>
 #include <string>
 
 namespace site_testbed_ros

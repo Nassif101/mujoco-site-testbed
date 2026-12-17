@@ -32,7 +32,7 @@ def generate_launch_description():
     bridge = Node(
         package="mujoco_site_testbed", executable="testbed_bridge", name="testbed_bridge", output="screen",
         parameters=[{
-            "scenario": LaunchConfiguration("scenario"),
+            "scenario": ParameterValue(LaunchConfiguration("scenario"), value_type=str),
             "seed": ParameterValue(LaunchConfiguration("seed"), value_type=int),
             "real_time_factor": ParameterValue(LaunchConfiguration("real_time_factor"), value_type=float),
             "arm_control": ParameterValue(LaunchConfiguration("arm_control"), value_type=bool),

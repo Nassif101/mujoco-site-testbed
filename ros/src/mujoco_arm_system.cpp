@@ -33,7 +33,7 @@ hardware_interface::CallbackReturn MujocoArmSystem::on_init(const hardware_inter
     return hardware_interface::CallbackReturn::ERROR;
   const auto & info = params.hardware_info;
   if (!arm_link().read || !arm_link().write) {
-    RCLCPP_ERROR(kLogger, "no plant in this process: MujocoArmSystem runs inside the plant bridge (arm_control:=true)");
+    RCLCPP_ERROR(kLogger, "no plant in this process: MujocoArmSystem runs inside testbed_bridge (arm_control:=true)");
     return hardware_interface::CallbackReturn::ERROR;
   }
   if (info.joints.size() != 6) {

@@ -49,7 +49,7 @@ std::string text_of(const mjModel * m, const char * name)
   return id < 0 ? "" : std::string(m->text_data + m->text_adr[id]);
 }
 
-std::string hostname()  // the machine the plant runs on, as the in-process session records it
+std::string hostname()  // the machine the plant runs on, for the run's record
 {
   char name[256] = "";
   return gethostname(name, sizeof(name)) == 0 ? std::string(name) : std::string();
@@ -129,6 +129,7 @@ void PlantBridge::Impl::start_controller_manager()
   };
   // the arm's description (the URDF with its ros2_control block), kept for the controller manager's subscription
   std::ifstream urdf_file(urdf_path);
+  if (!urdf_file) throw std::runtime_error("testbed_bridge: cannot read the URDF " + urdf_path);
   const std::string urdf((std::istreambuf_iterator<char>(urdf_file)), std::istreambuf_iterator<char>());
   arm_description_pub = node->create_publisher<std_msgs::msg::String>(
     "/arm/robot_description", rclcpp::QoS(1).transient_local().reliable());

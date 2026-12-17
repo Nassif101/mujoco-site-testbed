@@ -7,17 +7,23 @@ set -u
 set -m  # job control: the launch runs in its own process group with SIGINT handled normally (a script's background
         # job otherwise ignores SIGINT, and so would the nodes it starts)
 SCENARIO=${1:-v2_open_yard_nav}
-LOG=$(mktemp -d)/launch.log
+LOGDIR=$(mktemp -d)
+LOG=$LOGDIR/launch.log
+# the ROS CLI daemon, which the checks may start: stopped at the end if it was not running before
+ros2 daemon status 2>/dev/null | grep -q 'is running' && DAEMON_BEFORE=1 || DAEMON_BEFORE=0
 ros2 launch mujoco_site_testbed testbed.launch.py scenario:="$SCENARIO" rviz:=false arm_control:=true > "$LOG" 2>&1 &
 LAUNCH=$!
 # stop the launch as Ctrl-C would (it stops its nodes), at most 30 s, then its whole process group
 stop_launch() {
+  [ -n "${PUBLISHER:-}" ] && kill $PUBLISHER 2>/dev/null
   kill -INT $LAUNCH 2>/dev/null
   for _ in $(seq 30); do
-    kill -0 $LAUNCH 2>/dev/null || return 0
+    kill -0 $LAUNCH 2>/dev/null || break
     sleep 1
   done
-  kill -KILL -- -$LAUNCH 2>/dev/null
+  kill -0 $LAUNCH 2>/dev/null && kill -KILL -- -$LAUNCH 2>/dev/null
+  (( DAEMON_BEFORE )) || ros2 daemon stop > /dev/null 2>&1
+  rm -rf "$LOGDIR"
 }
 fail() {
   echo "smoke_bridge: FAILED: $1" >&2
@@ -32,11 +38,19 @@ WIDTH=$(timeout 60 ros2 topic echo --once --field width /livox/lidar sensor_msgs
 [[ "$WIDTH" =~ ^[0-9]+$ ]] && (( WIDTH > 1000 )) || fail "no /livox/lidar scan with more than 1000 points (got '$WIDTH')"
 echo "smoke_bridge: a scan of $WIDTH points"
 
-# the clock advances
-T0=$(timeout 10 ros2 topic echo --once --field clock.sec /clock rosgraph_msgs/msg/Clock | head -n 1)
+# the clock advances (seconds and nanoseconds: a slow machine may run the simulation slower than real time)
+clock_now() {
+  timeout 10 ros2 topic echo --once /clock rosgraph_msgs/msg/Clock 2>/dev/null | python3 -c '
+import sys, yaml
+c = yaml.safe_load(sys.stdin.read().split("---")[0])["clock"]
+t = c["sec"] + c["nanosec"] * 1e-9
+print(f"{t:.3f}")'
+}
+T0=$(clock_now)
 sleep 2
-T1=$(timeout 10 ros2 topic echo --once --field clock.sec /clock rosgraph_msgs/msg/Clock | head -n 1)
-[[ "$T0" =~ ^[0-9]+$ && "$T1" =~ ^[0-9]+$ ]] && (( T1 > T0 )) || fail "/clock does not advance ($T0 -> $T1)"
+T1=$(clock_now)
+python3 -c "import sys; sys.exit(0 if float('$T1' or 0) > float('$T0' or 0) > 0 else 1)" 2>/dev/null \
+  || fail "/clock does not advance ($T0 -> $T1)"
 echo "smoke_bridge: the clock runs ($T0 s -> $T1 s)"
 
 # the workers (an empty array on scenarios without any)
@@ -75,11 +89,19 @@ p = yaml.safe_load(sys.stdin.read().split("---")[0])["pose"]["pose"]["position"]
 print(p["x"], p["y"])'
 }
 read -r X0 Y0 <<< "$(position)"
-timeout 10 ros2 topic pub -r 10 -t 30 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.3}}" > /dev/null
-sleep 1
-read -r X1 Y1 <<< "$(position)"
-MOVED=$(python3 -c "import math; print(f'{math.hypot($X1 - $X0, $Y1 - $Y0):.3f}')") || fail "no /odom"
-python3 -c "import sys; sys.exit(0 if $MOVED > 0.3 else 1)" || fail "the base moved $MOVED m under /cmd_vel"
+[ -n "$X0" ] || fail "no /odom"
+ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.3}}" > /dev/null 2>&1 &
+PUBLISHER=$!
+MOVED=0
+for _ in $(seq 20); do  # until the base has moved 0.3 m, at most 20 s of wall time
+  sleep 1
+  read -r X1 Y1 <<< "$(position)"
+  MOVED=$(python3 -c "import math; print(f'{math.hypot($X1 - $X0, $Y1 - $Y0):.3f}')" 2>/dev/null) || MOVED=0
+  python3 -c "import sys; sys.exit(0 if $MOVED > 0.3 else 1)" && break
+done
+kill $PUBLISHER 2>/dev/null
+PUBLISHER=
+python3 -c "import sys; sys.exit(0 if $MOVED > 0.3 else 1)" || fail "the base moved only $MOVED m under /cmd_vel"
 echo "smoke_bridge: the base moved $MOVED m"
 
 trap - EXIT
