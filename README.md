@@ -25,7 +25,8 @@ Use it from C++ without ROS (fast, repeatable runs), or through ROS 2 as a robot
 - **The site.** A 53 × 40 m construction site of 604 boxes: a building with rooms, corridors and 1.05 m and
   1.30 m doors, a scaffold tunnel under a 1.42 m ledger, a yard store, a laydown chicane and a services corridor
   ([data/sites/](data/sites/construction_site_v2/boxes.yaml)). A generator turns any boxes file into a site
-  model.
+  model. The site's 2D occupancy map for a navigation stack
+  ([map.yaml](data/sites/construction_site_v2/map.yaml), map_server's format) holds its boxes at a base's height.
 - **The scenario catalog**: 12 scenarios, one per obstacle configuration
   ([data/scenarios/catalog.yaml](data/scenarios/catalog.yaml)). Each has a start, goals, and obstacles added
   to the site, and some have moving workers. They include:

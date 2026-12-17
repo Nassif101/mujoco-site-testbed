@@ -1,12 +1,15 @@
 // The site model, compiled by MuJoCo, has every box of the site's boxes file at its centre, half size and yaw, and
-// carries the boxes file's checksum.
+// carries the boxes file's checksum. The site's map holds its boxes at a base's height.
 #include <gtest/gtest.h>
 #include <mujoco/mujoco.h>
 #include <yaml-cpp/yaml.h>
 
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <map>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -51,4 +54,45 @@ TEST(SiteModel, CompiledGeomsMatchExport)
   EXPECT_EQ(custom_text(m, "site_checksum"), std::string("sha256:") + BOXES_SHA256);
   EXPECT_EQ(custom_text(m, "generator"), "generate_site_model 1");
   mj_deleteModel(m);
+}
+
+TEST(SiteMap, HoldsTheBoxesAtABasesHeight)
+{
+  // map.yaml beside site.xml: a trinary PGM at 0.05 m of the boxes between 0.02 and 0.60 m above the floor
+  const std::string dir = std::filesystem::path(SITE_MODEL).parent_path().string();
+  const YAML::Node map = YAML::LoadFile(dir + "/map.yaml");
+  ASSERT_EQ(map["image"].as<std::string>(), "map.pgm");
+  const double res = map["resolution"].as<double>(), ox = map["origin"][0].as<double>(), oy = map["origin"][1].as<double>();
+  EXPECT_DOUBLE_EQ(res, 0.05);
+  std::ifstream in(dir + "/map.pgm", std::ios::binary);
+  std::string magic;
+  int w = 0, h = 0, max = 0;
+  in >> magic >> w >> h >> max;
+  in.get();
+  ASSERT_EQ(magic, "P5");
+  std::vector<unsigned char> pixels(static_cast<std::size_t>(w) * h);
+  in.read(reinterpret_cast<char *>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
+  ASSERT_TRUE(in);
+  const auto value = [&](double x, double y) {  // the PGM's first row is the map's top
+    const int i = static_cast<int>(std::floor((x - ox) / res)), j = static_cast<int>(std::floor((y - oy) / res));
+    return pixels[static_cast<std::size_t>(h - 1 - j) * w + i];
+  };
+  int in_band = 0;
+  bool header_seen = false;
+  for (const auto & b : YAML::LoadFile(BOXES_YAML)["boxes"]) {
+    const double x = b["center"][0].as<double>(), y = b["center"][1].as<double>(), z = b["center"][2].as<double>();
+    const double height = b["size"][2].as<double>();
+    const bool tilted = (b["roll"] && b["roll"].as<double>() != 0.0) || (b["pitch"] && b["pitch"].as<double>() != 0.0);
+    if (tilted || x < ox || y < oy || x >= ox + w * res || y >= oy + h * res) continue;
+    if (z - height / 2 < 0.60 && z + height / 2 > 0.02) {
+      EXPECT_EQ(value(x, y), 0) << b["name"].as<std::string>() << " is not occupied";
+      ++in_band;
+    }
+    if (b["name"].as<std::string>().find("DoorFrame105/proxy_2") != std::string::npos) {
+      EXPECT_EQ(value(x, y), 254) << "door B's header leaves the door open";
+      header_seen = true;
+    }
+  }
+  EXPECT_GT(in_band, 400);
+  EXPECT_TRUE(header_seen);
 }
