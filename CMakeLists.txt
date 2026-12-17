@@ -101,11 +101,8 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
   include(GoogleTest)
   set(site_dir ${CMAKE_CURRENT_SOURCE_DIR}/data/sites/construction_site_v2)
   file(SHA256 ${site_dir}/boxes.yaml boxes_sha256)
-  foreach(name paths frames movers base_drive robot_profile arm_servo model_builder plant_ideal plant_realistic
-               plant_wheels lidar site_model replay reference)
-    if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/test_${name}.cpp)
-      continue()
-    endif()
+  foreach(name paths frames movers base_drive robot_profile arm_servo plant_ideal plant_realistic plant_wheels lidar
+               site_model site replay reference)
     add_executable(test_${name} test/test_${name}.cpp)
     # mid360: the lidar tests read the scan pattern's directions for their expected ranges
     target_link_libraries(test_${name} PRIVATE site_testbed mid360 GTest::gtest_main yaml-cpp::yaml-cpp)
@@ -114,7 +111,20 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
       PLANAR_PROFILE_YAML="${CMAKE_CURRENT_SOURCE_DIR}/test/data/profile_planar.yaml"
       SITE_MODEL="${site_dir}/site.xml" BOXES_YAML="${site_dir}/boxes.yaml" BOXES_SHA256="${boxes_sha256}"
       BUILD_PATTERN="${MID360_PATTERN_FILE}" REFERENCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data/reference"
-      INSTALL_LIBDIR="${CMAKE_INSTALL_LIBDIR}" INSTALL_DATADIR="${CMAKE_INSTALL_DATADIR}")
+      INSTALL_LIBDIR="${CMAKE_INSTALL_LIBDIR}" INSTALL_DATADIR="${CMAKE_INSTALL_DATADIR}"
+      TWO_BOXES_SITE="${CMAKE_CURRENT_SOURCE_DIR}/test/data/two_boxes.site.xml")
     gtest_discover_tests(test_${name} DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 300)
   endforeach()
+  # The Python generators and the committed generated files (needs pytest, PyYAML and NumPy).
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_FOUND)
+    execute_process(COMMAND ${Python3_EXECUTABLE} -c "import pytest, yaml, numpy" RESULT_VARIABLE python_modules
+                    OUTPUT_QUIET ERROR_QUIET)
+  endif()
+  if(Python3_FOUND AND python_modules EQUAL 0)
+    add_test(NAME python_generators
+      COMMAND ${Python3_EXECUTABLE} -m pytest -q -p no:cacheprovider ${CMAKE_CURRENT_SOURCE_DIR}/test/python)
+  else()
+    message(STATUS "mujoco_site_testbed: no Python 3 with pytest, PyYAML and NumPy: the generator tests are skipped")
+  endif()
 endif()
