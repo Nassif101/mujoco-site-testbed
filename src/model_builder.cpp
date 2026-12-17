@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <vector>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 
@@ -225,6 +226,26 @@ std::string model_xml(RobotProfile profile, const std::string & site_mjcf, const
   apply_profile(m.get(), profile);
   resolve_arm_gains(m.get(), profile);  // as the plant does at reset
   if (!mj_copyBack(site.get(), m.get())) throw std::runtime_error(std::string("model_xml: ") + mjs_getError(site.get()));
+  // the extent and centre a viewer frames and clips by (its near plane scales with the extent): the site, its obstacles,
+  // the workers and the robot, not the reserved boxes parked a kilometre away
+  {
+    mjData * d = mj_makeData(m.get());
+    mj_kinematics(m.get(), d);
+    Eigen::Vector3d lo = Eigen::Vector3d::Constant(std::numeric_limits<double>::infinity()), hi = -lo;
+    for (int g = 0; g < m->ngeom; ++g) {
+      const char * name = mj_id2name(m.get(), mjOBJ_GEOM, g);
+      if (m->geom_type[g] == mjGEOM_PLANE || (name && std::string(name).rfind("reserved/", 0) == 0)) continue;
+      const Eigen::Map<const Eigen::Vector3d> p(d->geom_xpos + 3 * g);
+      lo = lo.cwiseMin(p - Eigen::Vector3d::Constant(m->geom_rbound[g]));
+      hi = hi.cwiseMax(p + Eigen::Vector3d::Constant(m->geom_rbound[g]));
+    }
+    mj_deleteData(d);
+    if (lo.allFinite() && hi.allFinite()) {
+      const Eigen::Vector3d center = (lo + hi) / 2.0;
+      for (int i = 0; i < 3; ++i) site->stat.center[i] = center(i);
+      site->stat.extent = (hi - lo).norm() / 2.0;
+    }
+  }
   if (start) {  // the keyframe "start": the configuration the plant's reset gives (Plant::reset)
     std::vector<mjtNum> qpos(m->qpos0, m->qpos0 + m->nq);
     const auto adr = [&](const std::string & joint) {
@@ -264,10 +285,10 @@ std::string model_xml(RobotProfile profile, const std::string & site_mjcf, const
       mjs_setDouble(key->mpos, mpos.data(), 3 * m->nmocap);
       mjs_setDouble(key->mquat, mquat.data(), 4 * m->nmocap);
     }
-    // a new element: MuJoCo writes a spec only as compiled (the profile's values are in the spec already)
-    m.reset(mj_compile(site.get(), nullptr));
-    if (!m) throw std::runtime_error(std::string("model_xml: ") + mjs_getError(site.get()));
   }
+  // a new element and the statistic: MuJoCo writes a spec only as compiled (the profile's values are in it already)
+  m.reset(mj_compile(site.get(), nullptr));
+  if (!m) throw std::runtime_error(std::string("model_xml: ") + mjs_getError(site.get()));
   char error[1000] = "";
   std::string xml(1 << 20, '\0');
   int result = mj_saveXMLString(site.get(), xml.data(), static_cast<int>(xml.size()), error, sizeof(error));

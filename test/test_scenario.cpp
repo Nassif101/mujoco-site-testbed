@@ -351,6 +351,10 @@ TEST(ModelBuilder, TheExportHasTheScenariosStartAsAKeyframe)
   EXPECT_NEAR(std::atan2(d->xmat[9 * base + 3], d->xmat[9 * base]), s.start.yaw, 1e-9);
   for (int i = 0; i < 6; ++i)
     EXPECT_NEAR(d->qpos[m->jnt_qposadr[mj_name2id(m, mjOBJ_JOINT, profile.arm_joints[i].c_str())]], q0(i), 1e-9) << i;
+  // the extent a viewer frames and clips by (its near plane scales with it) covers the site, not the parked boxes
+  EXPECT_LT(m->stat.extent, 60.0);
+  EXPECT_GT(m->stat.extent, 20.0);
+  EXPECT_LT(std::abs(m->stat.center[0]), 10.0);
   mj_deleteData(d);
   mj_deleteModel(m);
 }

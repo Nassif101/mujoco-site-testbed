@@ -34,8 +34,9 @@ struct StartState
   Vec6 q = Vec6::Zero();
 };
 // The same model as MJCF, with the profile's gains (resolved by the gain rule), passive terms, drives and contact
-// settings written in, for MuJoCo's own tools (simulate); with `start`, a keyframe "start" puts the robot there (the
-// arm clamped to its limits), as the plant's reset does. Throws std::runtime_error with MuJoCo's message.
+// settings written in, for MuJoCo's own tools (simulate); its statistic (extent, centre) covers the site, not the
+// parked reserved boxes, so a viewer frames and clips it well; with `start`, a keyframe "start" puts the robot there
+// (the arm clamped to its limits), as the plant's reset does. Throws std::runtime_error with MuJoCo's message.
 std::string model_xml(RobotProfile profile, const std::string & site_mjcf, const ScenarioSetup & scenario,
                       bool wheels = false, const std::optional<StartState> & start = std::nullopt);
 
