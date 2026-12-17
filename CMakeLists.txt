@@ -26,7 +26,7 @@ file(RELATIVE_PATH lib_to_data ${CMAKE_INSTALL_FULL_LIBDIR} ${CMAKE_INSTALL_FULL
 # The test bed: robot profile, plant, frames and run log.
 add_library(site_testbed SHARED
   src/paths.cpp src/frames.cpp src/run_log.cpp src/pacer.cpp src/movers.cpp src/base_drive.cpp src/arm_servo.cpp
-  src/robot_profile.cpp src/model_builder.cpp src/lidar.cpp src/plant.cpp)
+  src/robot_profile.cpp src/model_builder.cpp src/lidar.cpp src/plant.cpp src/replay.cpp)
 target_include_directories(site_testbed PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(site_testbed
@@ -37,6 +37,16 @@ set_source_files_properties(src/paths.cpp PROPERTIES COMPILE_DEFINITIONS
   "SITE_TESTBED_SOURCE_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/data\";SITE_TESTBED_LIB_TO_DATA=\"${lib_to_data}\";SITE_TESTBED_BUILD_PATTERN=\"${MID360_PATTERN_FILE}\"")
 set_target_properties(site_testbed PROPERTIES INSTALL_RPATH "$ORIGIN")  # MuJoCo's library beside it
 add_dependencies(site_testbed mid360_scan_pattern)
+
+# Tools: open-loop replay.
+file(RELATIVE_PATH bin_to_lib ${CMAKE_INSTALL_FULL_BINDIR} ${CMAKE_INSTALL_FULL_LIBDIR})
+foreach(tool testbed_replay)
+  add_executable(${tool} tools/${tool}.cpp)
+  target_link_libraries(${tool} PRIVATE site_testbed)
+  target_compile_options(${tool} PRIVATE -Wall -Wextra -Wpedantic)
+  set_target_properties(${tool} PROPERTIES INSTALL_RPATH "$ORIGIN/${bin_to_lib}")
+  install(TARGETS ${tool} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endforeach()
 
 install(TARGETS site_testbed EXPORT site_testbed_targets
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -81,7 +91,7 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
   set(site_dir ${CMAKE_CURRENT_SOURCE_DIR}/data/sites/construction_site_v2)
   file(SHA256 ${site_dir}/boxes.yaml boxes_sha256)
   foreach(name paths frames movers base_drive robot_profile arm_servo model_builder plant_ideal plant_realistic
-               plant_wheels lidar site_model)
+               plant_wheels lidar site_model replay reference)
     if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/test_${name}.cpp)
       continue()
     endif()
@@ -92,7 +102,7 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
       SOURCE_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data" PROFILE_YAML="${CMAKE_CURRENT_SOURCE_DIR}/data/robot/profile.yaml"
       PLANAR_PROFILE_YAML="${CMAKE_CURRENT_SOURCE_DIR}/test/data/profile_planar.yaml"
       SITE_MODEL="${site_dir}/site.xml" BOXES_YAML="${site_dir}/boxes.yaml" BOXES_SHA256="${boxes_sha256}"
-      BUILD_PATTERN="${MID360_PATTERN_FILE}")
+      BUILD_PATTERN="${MID360_PATTERN_FILE}" REFERENCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data/reference")
     gtest_discover_tests(test_${name} DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 300)
   endforeach()
 endif()

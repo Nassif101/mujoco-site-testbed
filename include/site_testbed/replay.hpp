@@ -1,0 +1,29 @@
+#pragma once
+// Open-loop replay of recorded commands through the realistic plant (for calibration against recordings and for
+// examples): JSON in, JSON out, no ROS. Input:
+//   {"start": {"base": [x, y, yaw], "q": [6]}, "duration_s": D, "sample_period_s": 0.02,
+//    "base_commands": [[t, v, omega], ...],                       // as the base received them, t from the start
+//    "arm_streams": [{"t": receipt, "start": jtc_start, "points": [{"t": .., "q": [6], "v": [6]}, ..]}, ..],
+//                                         // "start" only for a stamped stream; absent: on receipt (the JTC's output crosses arm_command_delay_s)
+//    "params": {"arm_command_delay_s": .., "kp": [6], ..}}        // optional profile overrides (apply_overrides)
+//   "world": "site" | "ground"                                    // `site_mjcf` (default) or data_dir()/sites/ground.xml
+// Output: {"t": [..] (the times the states are reported), "base": [[x, y, yaw]], "twist": [[v, omega]] (as measured
+// base_state_delay before t), "q": [[6]], "qd": [[6]] (as measured arm_state_delay before t), "q_ref": [[6]] (the JTC's
+// reference at t), "params": {..}}.
+#include <nlohmann/json.hpp>
+#include <string>
+
+#include "site_testbed/robot_profile.hpp"
+
+namespace site_testbed
+{
+// Overrides profile fields by name: scalars base_command_delay_s, arm_command_delay_s, base_state_delay_s,
+// arm_state_delay_s, jtc_rate_hz; the object base_skid;
+// flags base_breakaway, gravity_ff, motion_ff; two-vectors base_lag_s, base_slip; six-vectors kp, kd, armature,
+// damping, frictionloss, ff_accel_limit; "name.i" sets one element (e.g. "kp.2"). Throws std::invalid_argument for an
+// unknown name, a bad index or a value the plant cannot run with (kp <= 0, a negative delay, ...).
+void apply_overrides(RobotProfile & profile, const nlohmann::json & params);
+
+// Throws std::invalid_argument naming the input entry it cannot run with.
+nlohmann::json replay(const nlohmann::json & input, RobotProfile profile, const std::string & site_mjcf);
+}  // namespace site_testbed
