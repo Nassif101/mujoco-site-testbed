@@ -8,7 +8,6 @@ find_package(std_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
-find_package(trajectory_msgs REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(hardware_interface REQUIRED)
@@ -39,7 +38,7 @@ target_include_directories(site_testbed_bridge PUBLIC ${ros_include})
 target_link_libraries(site_testbed_bridge PUBLIC site_testbed site_testbed_arm_link rclcpp::rclcpp tf2_ros::tf2_ros
   ament_index_cpp::ament_index_cpp controller_manager::controller_manager tinyxml2::tinyxml2
   ${rosgraph_msgs_TARGETS} ${std_msgs_TARGETS} ${nav_msgs_TARGETS} ${sensor_msgs_TARGETS} ${geometry_msgs_TARGETS}
-  ${trajectory_msgs_TARGETS} ${visualization_msgs_TARGETS})
+  ${visualization_msgs_TARGETS})
 target_compile_options(site_testbed_bridge PRIVATE -Wall -Wextra -Wpedantic)
 add_executable(testbed_bridge ros/src/testbed_bridge_main.cpp)
 target_link_libraries(testbed_bridge site_testbed_bridge)
@@ -55,7 +54,9 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
                box_markers)
     ament_add_gtest(test_ros_${name} ros/test/test_${name}.cpp TIMEOUT 120)
     target_link_libraries(test_ros_${name} site_testbed_bridge site_testbed_arm_system)
-    target_compile_definitions(test_ros_${name} PRIVATE URDF_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/robot/mobile_manipulator.urdf")
+    target_compile_definitions(test_ros_${name} PRIVATE URDF_PATH="${CMAKE_CURRENT_SOURCE_DIR}/data/robot/mobile_manipulator.urdf"
+      TWO_BOXES_YAML="${CMAKE_CURRENT_SOURCE_DIR}/test/data/two_boxes.yaml"
+      TWO_BOXES_SITE="${CMAKE_CURRENT_SOURCE_DIR}/test/data/two_boxes.site.xml")
   endforeach()
 endif()
 ament_package()

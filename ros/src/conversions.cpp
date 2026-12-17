@@ -48,10 +48,8 @@ sensor_msgs::msg::PointField float_field(const std::string & name, uint32_t offs
 }
 }  // namespace
 
-const std::array<std::string, 10> kJointNames{
-  "front_left_wheel_joint", "front_right_wheel_joint", "rear_left_wheel_joint", "rear_right_wheel_joint",
-  "shoulder_pan_joint",     "shoulder_lift_joint",     "elbow_joint",           "wrist_1_joint",
-  "wrist_2_joint",          "wrist_3_joint"};
+const std::array<std::string, 4> kWheelJointNames{"front_left_wheel_joint", "front_right_wheel_joint",
+                                                  "rear_left_wheel_joint", "rear_right_wheel_joint"};
 
 rosgraph_msgs::msg::Clock to_clock(double t)
 {
@@ -107,11 +105,12 @@ void WheelOdometer::advance(double v, double omega, double dt)
 
 sensor_msgs::msg::JointState to_joint_state(double t, const std::array<double, 4> & wheels,
                                             const std::array<double, 4> & wheel_speeds, const tb::Vec6 & q,
-                                            const tb::Vec6 & qd)
+                                            const tb::Vec6 & qd, const std::array<std::string, 6> & arm_joints)
 {
   sensor_msgs::msg::JointState j;
   j.header.stamp = stamp(t);
-  j.name.assign(kJointNames.begin(), kJointNames.end());
+  j.name.assign(kWheelJointNames.begin(), kWheelJointNames.end());
+  j.name.insert(j.name.end(), arm_joints.begin(), arm_joints.end());
   j.position.assign(wheels.begin(), wheels.end());
   j.velocity.assign(wheel_speeds.begin(), wheel_speeds.end());
   for (int i = 0; i < 6; ++i) {
@@ -159,22 +158,5 @@ geometry_msgs::msg::PoseArray to_movers(double t, std::vector<MoverPose> movers)
     m.poses.push_back(p);
   }
   return m;
-}
-
-trajectory_msgs::msg::JointTrajectory to_joint_trajectory(const tb::ArmReference & stream,
-                                                          const std::array<std::string, 6> & joints)
-{
-  trajectory_msgs::msg::JointTrajectory t;  // header.stamp 0: the JTC starts it on receipt
-  t.joint_names.assign(joints.begin(), joints.end());
-  for (const auto & p : stream.points) {
-    trajectory_msgs::msg::JointTrajectoryPoint point;
-    point.positions.assign(p.q.data(), p.q.data() + 6);
-    point.velocities.assign(p.v.data(), p.v.data() + 6);
-    const auto ns = static_cast<int64_t>(std::llround(p.t * 1e9));
-    point.time_from_start.sec = static_cast<int32_t>(ns / 1000000000);
-    point.time_from_start.nanosec = static_cast<uint32_t>(ns % 1000000000);
-    t.points.push_back(point);
-  }
-  return t;
 }
 }  // namespace site_testbed_ros

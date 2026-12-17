@@ -1,11 +1,10 @@
 #pragma once
-// The MuJoCo plant: one step API for any driver. Ideal mode: the base and arm
-// follow the command exactly (planar and arm joints set kinematically every 2 ms step), collisions detected and
-// logged but not pushing; optional static friction from rest (the kinematic plant's breakaway). Realistic mode: commands
-// arrive after the command delay; the base through the skid-steer limiter (BaseDrive) on force-limited planar velocity servos
-// or on its wheels,
-// the arm through the JTC sampler and servos with MuJoCo's feedforward (ArmServo); physics with contacts; the state is
-// reported after the state delay.
+// The MuJoCo plant: one step API for any driver. Ideal mode: the base and arm follow the command exactly (planar and
+// arm joints set kinematically every 2 ms step), collisions detected and logged but not pushing; optional static
+// friction from rest (the kinematic plant's breakaway). Realistic mode: commands arrive after the command delay; the
+// base through the skid-steer limiter (BaseDrive) on its wheels or on force-limited planar velocity servos, the arm
+// through the JTC sampler and servos with MuJoCo's feedforward (ArmServo); physics with contacts; the state is reported
+// after the state delay.
 #include <mujoco/mujoco.h>
 
 #include <map>
@@ -49,8 +48,7 @@ public:
   // Each mover's geom (a lidar return's label), by name.
   std::vector<std::pair<std::string, int>> mover_geoms() const;
   // false: movers walk on whatever the robot does (the stand-off no longer holds them); true (the default): they wait
-  // while the robot is within it. Kept
-  // across resets.
+  // while the robot is within it. Kept across resets.
   void set_movers_yield(bool yield) { movers_yield_ = yield; }
   struct MoverStatus
   {

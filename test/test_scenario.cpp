@@ -200,6 +200,29 @@ TEST(Catalog, RejectsAnObstacleBelowTheGroundOrNamedLikeASiteBox)
   EXPECT_NE(error.find(site_box), std::string::npos) << error;
 }
 
+TEST(Catalog, FindsTheSiteBesideItsCatalog)
+{
+  // a user's own site and catalog: <dir>/sites/<site>/{boxes.yaml,site.xml} and <dir>/scenarios/catalog.yaml
+  const fs::path dir = fs::temp_directory_path() / ("site_testbed_own_" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir / "sites" / "yard");
+  fs::create_directories(dir / "scenarios");
+  fs::copy_file(TWO_BOXES_YAML, dir / "sites" / "yard" / "boxes.yaml");
+  fs::copy_file(TWO_BOXES_SITE, dir / "sites" / "yard" / "site.xml");
+  std::ofstream(dir / "scenarios" / "catalog.yaml") << "format: 1\nsite: yard\nscenarios:\n  probe:\n" << kValid
+                                                    << "    obstacles: [{name: crate2, x: -2, y: 2, size_x: 1, size_y: 1, height: 1}]\n";
+  const tb::ScenarioCatalog own((dir / "scenarios" / "catalog.yaml").string());
+  const tb::Scenario s = own.get("probe");
+  EXPECT_EQ(fs::path(s.site_dir), dir / "sites" / "yard");
+  EXPECT_EQ(fs::path(tb::site_model_path(s)), dir / "sites" / "yard" / "site.xml");
+  EXPECT_EQ(tb::known_boxes(s).size(), 3u);  // the two site boxes and the known obstacle
+  mjModel * m = tb::build_model(tb::load_profile(PROFILE_YAML), tb::site_model_path(s), tb::to_setup(s));
+  ASSERT_NE(m, nullptr);
+  EXPECT_GE(mj_name2id(m, mjOBJ_GEOM, "site/wall"), 0);
+  mj_deleteModel(m);
+  fs::remove_all(dir);
+}
+
 TEST(Catalog, RejectsAnUnknownSite)
 {
   const std::string error = load_error(kValid, "format: 1\nsite: the_moon\n");

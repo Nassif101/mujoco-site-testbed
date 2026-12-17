@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -89,6 +90,55 @@ TEST(BridgeConfig, RunsWithoutARunDirectory)
   auto other_clock = other->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 10);
   str::PlantBridge bridge(node, c);  // the plant loads; nothing to record into
   EXPECT_EQ(own_clock_publishers(*node), 1u);
+}
+
+TEST(BridgeConfig, RunsAScenarioOfAnotherCatalog)
+{
+  namespace fs = std::filesystem;
+  const fs::path dir = fs::temp_directory_path() / ("bridge_own_catalog_" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir / "sites" / "yard");
+  fs::create_directories(dir / "scenarios");
+  fs::copy_file(TWO_BOXES_YAML, dir / "sites" / "yard" / "boxes.yaml");
+  fs::copy_file(TWO_BOXES_SITE, dir / "sites" / "yard" / "site.xml");
+  std::ofstream(dir / "scenarios" / "catalog.yaml")
+    << "format: 1\nsite: yard\nscenarios:\n  to_the_wall:\n    description: Toward the wall.\n"
+       "    start: [0, 0, 0]\n    arm_pose: carry\n    goals: [[2, 0, 0]]\n";
+  auto node = std::make_shared<rclcpp::Node>("bridge_own_catalog_test");
+  str::BridgeConfig c = ok();
+  c.catalog = (dir / "scenarios" / "catalog.yaml").string();
+  c.scenario = "to_the_wall";
+  c.run_dir = "";
+  str::PlantBridge bridge(node, c);  // the plant on the user's site
+  EXPECT_EQ(own_clock_publishers(*node), 1u);
+  fs::remove_all(dir);
+}
+
+TEST(BridgeConfig, DeclaresItsParameters)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"scenario", "showcase_nav"}, {"catalog", "/tmp/own/scenarios/catalog.yaml"}, {"seed", 7}});
+  auto node = std::make_shared<rclcpp::Node>("bridge_parameters_test", options);
+  const str::BridgeConfig c = str::declare_config(*node);
+  EXPECT_EQ(c.scenario, "showcase_nav");
+  EXPECT_EQ(c.catalog, "/tmp/own/scenarios/catalog.yaml");
+  EXPECT_EQ(c.seed, 7u);
+  EXPECT_DOUBLE_EQ(c.real_time_factor, 1.0);
+  EXPECT_EQ(c.run_dir, "");
+  EXPECT_FALSE(c.arm_control);
+}
+
+TEST(BridgeConfig, RefusesANegativeSeed)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({{"scenario", "showcase_nav"}, {"seed", -1}});
+  auto node = std::make_shared<rclcpp::Node>("bridge_seed_test", options);
+  try {
+    str::declare_config(*node);
+    FAIL() << "no exception";
+  } catch (const std::invalid_argument & e) {
+    EXPECT_NE(std::string(e.what()).find("seed"), std::string::npos) << e.what();
+  }
 }
 
 int main(int argc, char ** argv)

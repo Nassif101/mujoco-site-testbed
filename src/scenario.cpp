@@ -142,13 +142,14 @@ MoverSpec mover(const Reader & r, const YAML::Node & m)
   return out;
 }
 
-Scenario scenario(const Reader & r, const std::string & name, const std::string & site, const YAML::Node & s,
-                  const std::set<std::string> & site_boxes)
+Scenario scenario(const Reader & r, const std::string & name, const std::string & site, const std::string & site_dir,
+                  const YAML::Node & s, const std::set<std::string> & site_boxes)
 {
   r.only(s, {"description", "start", "arm_pose", "goals", "timeout_s", "route", "obstacles", "movers"});
   Scenario out;
   out.name = name;
   out.site = site;
+  out.site_dir = site_dir;
   out.description = r.text(s, "description");
   out.start = r.pose(r.at(s, "start"), "start");
   out.arm_pose = r.text(s, "arm_pose");
@@ -183,6 +184,8 @@ Scenario scenario(const Reader & r, const std::string & name, const std::string 
 }
 }  // namespace
 
+static std::vector<SceneBox> boxes_in(const std::string & path);  // a boxes file's boxes (below)
+
 ScenarioCatalog::ScenarioCatalog(const std::string & path) : path_(path)
 {
   const Reader r{path};
@@ -195,16 +198,21 @@ ScenarioCatalog::ScenarioCatalog(const std::string & path) : path_(path)
   r.only(root, {"format", "site", "scenarios"});
   if (r.number(root, "format") != 1.0) r.fail("format", "must be 1 (this version reads format 1)");
   const std::string site = r.text(root, "site");
-  if (!fs::is_directory(fs::path(data_dir()) / "sites" / site)) r.fail("site", site + " has no directory in " + data_dir() + "/sites");
+  // beside the catalog (a user's own site), else the test bed's
+  const fs::path beside = fs::absolute(path).parent_path().parent_path() / "sites" / site;
+  const fs::path installed = fs::path(data_dir()) / "sites" / site;
+  const std::string site_dir = fs::is_directory(beside) ? beside.lexically_normal().string()
+                             : fs::is_directory(installed) ? installed.string() : "";
+  if (site_dir.empty()) r.fail("site", site + " is in neither " + beside.string() + " nor " + installed.string());
   std::set<std::string> site_boxes;
-  for (const auto & box : load_site_boxes(site)) site_boxes.insert(box.name);
+  for (const auto & box : boxes_in(site_dir + "/boxes.yaml")) site_boxes.insert(box.name);
   const YAML::Node scenarios = r.at(root, "scenarios");
   if (!scenarios.IsMap()) r.fail("scenarios", "must map names to scenarios");
   std::set<std::string> names;
   for (const auto & item : scenarios) {
     const std::string name = item.first.as<std::string>();
     if (!names.insert(name).second) r.fail(name, "twice");
-    scenarios_.push_back(scenario(r.in(name), name, site, item.second, site_boxes));
+    scenarios_.push_back(scenario(r.in(name), name, site, site_dir, item.second, site_boxes));
   }
 }
 
@@ -224,9 +232,14 @@ Scenario ScenarioCatalog::get(const std::string & name) const
 
 std::string site_model_path(const std::string & site) { return data_dir() + "/sites/" + site + "/site.xml"; }
 
-std::vector<SceneBox> load_site_boxes(const std::string & site)
+std::vector<SceneBox> load_site_boxes(const std::string & site) { return boxes_in(data_dir() + "/sites/" + site + "/boxes.yaml"); }
+
+std::string site_model_path(const Scenario & scenario) { return scenario.site_dir + "/site.xml"; }
+
+std::vector<SceneBox> load_site_boxes(const Scenario & scenario) { return boxes_in(scenario.site_dir + "/boxes.yaml"); }
+
+static std::vector<SceneBox> boxes_in(const std::string & path)
 {
-  const std::string path = data_dir() + "/sites/" + site + "/boxes.yaml";
   const Reader r{path};
   YAML::Node root;
   try {
@@ -261,7 +274,7 @@ ScenarioSetup to_setup(const Scenario & scenario)
 
 std::vector<SceneBox> known_boxes(const Scenario & scenario)
 {
-  std::vector<SceneBox> out = load_site_boxes(scenario.site);
+  std::vector<SceneBox> out = load_site_boxes(scenario);
   for (const auto & o : scenario.obstacles)
     if (o.known) out.push_back(o.box);
   return out;

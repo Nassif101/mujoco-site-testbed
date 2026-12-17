@@ -21,6 +21,8 @@ struct Obstacle
 struct Scenario
 {
   std::string name, description, site;
+  std::string site_dir;  // the site's directory: beside the catalog (<dir>/sites/<site> for <dir>/scenarios/x.yaml), else
+                         // data_dir()/sites/<site>
   Pose2 start;
   std::string arm_pose;  // a pose of the robot profile's payload.json
   std::vector<Pose2> goals;
@@ -33,9 +35,10 @@ struct Scenario
 class ScenarioCatalog
 {
 public:
-  // Reads and checks every scenario. Throws std::runtime_error naming the file, the scenario and the key for an unknown
-  // key, a missing or malformed entry, a value out of range, two obstacles or movers of one name, or a site without
-  // data_dir()/sites/<site>/.
+  // Reads and checks every scenario. Its site is <dir>/sites/<site>/ for a catalog at <dir>/scenarios/<file> (a user's
+  // own site and scenarios), else data_dir()/sites/<site>/. Throws std::runtime_error naming the file, the scenario and
+  // the key for an unknown key, a missing or malformed entry, a value out of range, two obstacles or movers of one
+  // name, or a site found in neither place.
   explicit ScenarioCatalog(const std::string & path = data_dir() + "/scenarios/catalog.yaml");
   std::vector<std::string> names() const;  // in the file's order
   // Throws std::runtime_error naming the scenario and the catalog file for an unknown name.
@@ -51,6 +54,9 @@ private:
 std::string site_model_path(const std::string & site);
 // The site's boxes (data_dir()/sites/<site>/boxes.yaml), in the file's order.
 std::vector<SceneBox> load_site_boxes(const std::string & site);
+// The same for a scenario's site, wherever its catalog found it (Scenario::site_dir).
+std::string site_model_path(const Scenario & scenario);
+std::vector<SceneBox> load_site_boxes(const Scenario & scenario);
 // What the plant adds to the site: every obstacle, on the map or not, and the movers.
 ScenarioSetup to_setup(const Scenario & scenario);
 // The robot's map: the site's boxes, then the scenario's known obstacles.

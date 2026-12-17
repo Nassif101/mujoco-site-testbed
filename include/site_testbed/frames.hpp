@@ -12,8 +12,7 @@
 
 namespace site_testbed
 {
-constexpr int kSchemaVersion = 3;  // 2: the decision trace (State dwell; Plans seed, seeds, waiting ...);
-                                   // 3: Goal and Route frames, the Hello's capabilities
+constexpr int kSchemaVersion = 3;  // a reader checks the Hello's schema
 constexpr size_t kMaxFrameBytes = 64u << 20;  // 64 MiB: decode throws above it
 
 enum class FrameType : uint16_t
@@ -25,8 +24,8 @@ enum class FrameType : uint16_t
   Plans = 11,   // a planner's trajectories
   Scan = 12,    // a lidar scan
   Prediction = 13,  // a controller's solved plan (opt-in: a stream sends it only to clients that accept it)
-  Goal = 20,    // schema 3: a goal manager event (generated-route sessions)
-  Route = 21    // schema 3: a route the executor adopted (generated-route sessions)
+  Goal = 20,    // a goal event
+  Route = 21    // a route the robot follows
 };
 
 std::string encode(FrameType type, const nlohmann::json & header, const std::vector<std::vector<float>> & blocks);

@@ -98,7 +98,7 @@ int main()
 {
   const tb::RobotProfile profile = tb::load_profile(tb::data_dir() + "/robot/profile.yaml");
   const tb::Scenario scenario = tb::ScenarioCatalog().get("v2_worker_crossing_nav");
-  tb::Plant plant(profile, tb::site_model_path(scenario.site), tb::PlantMode::Realistic);
+  tb::Plant plant(profile, tb::site_model_path(scenario), tb::PlantMode::Realistic);
   plant.reset(tb::to_setup(scenario), scenario.start, tb::start_joints(scenario, profile), /*seed=*/1);
   plant.enable_lidar();
   tb::PlantCommand command;
@@ -120,7 +120,9 @@ target_link_libraries(my_app PRIVATE site_testbed::site_testbed)
 ```
 
 The installed package finds its data (robot, sites, scenarios, scan pattern) next to its library, even after it is
-moved; `SITE_TESTBED_DATA` points it elsewhere.
+moved; `SITE_TESTBED_DATA` points it elsewhere. Errors are `std::exception`s that name what is wrong:
+`std::runtime_error` for files and data (a profile, a catalog), `std::invalid_argument` for inputs a call cannot run
+with (a replay's input, a step's `dt`).
 
 ## Quick start (ROS 2 Jazzy)
 
@@ -141,6 +143,7 @@ The launch file takes the following arguments:
 | Argument | Default | Effect |
 |---|---|---|
 | `scenario` | `v2_open_yard_nav` | the catalog scenario to run |
+| `catalog` | empty | another catalog file (empty: the test bed's); see [your own site](#your-own-site-and-scenarios) |
 | `seed` | `1` | the lidar noise seed |
 | `real_time_factor` | `1.0` | simulation speed against the wall clock |
 | `arm_control` | `false` | when `true`, starts the arm's `joint_trajectory_controller` (action `/arm_controller/follow_joint_trajectory`) |
@@ -157,10 +160,16 @@ bridge's plant reads.
 | `/clock` | `rosgraph_msgs/Clock` | 100 Hz | simulation time; the bridge is the clock |
 | `/odom`, `/tf` | `nav_msgs/Odometry`, `odom → base_footprint` | 50 Hz | the base's ground truth |
 | `/joint_states` | `sensor_msgs/JointState` | 50 Hz | the four wheels, then the six arm joints |
-| `/livox/lidar` | `sensor_msgs/PointCloud2` | 10 Hz | `livox_frame`, one slot per ray (x, y, z, and intensity 0; misses all zero) |
+| `/livox/lidar` | `sensor_msgs/PointCloud2` | 10 Hz | `livox_frame`, one slot per ray (below) |
 | `/scenario/movers` | `geometry_msgs/PoseArray` | 20 Hz | the workers' box centres in `map`, sorted by name |
 | `/testbed/boxes` | `visualization_msgs/MarkerArray` | once, latched | the site (grey), obstacles on the map (orange) and off it (red) |
 | `/cmd_vel` (subscribed) | `geometry_msgs/Twist` | | the base's command; the base brakes 0.5 s after the last one |
+
+The lidar's cloud keeps the layout UnitySensors' Mid-360 publishes: the fields `x`, `y`, `z` and `intensity` (always 0)
+lie in memory as y, z, x, intensity (read them by name, not by offset); a ray without a return is a point at the origin,
+although `is_dense` is true; and the cloud holds the returns from the robot itself and from its panel. The panel is not
+in the URDF, so RViz shows its points but not the panel. Crop the robot's box out (around `base_footprint`) before a
+costmap or an octree takes the cloud.
 
 ## Scenarios
 
@@ -198,6 +207,23 @@ yard store and the services corridor. In the scenario names, `v2_` marks this si
 `e3_` scenarios are two series that tighten one dimension in four steps: a beam's height (`e3_beam_*`, 1.25 to
 1.19 m) and a gap's width (`e3_gap_*`, 0.60 to 0.42 m), each straight ahead and after a turn.
 
+### Your own site and scenarios
+
+A catalog finds its site beside it: for `<dir>/scenarios/catalog.yaml` with `site: yard`, the site is
+`<dir>/sites/yard/` (else the test bed's `sites/yard/`).
+
+```bash
+mkdir -p my_site/sites/yard my_site/scenarios
+# my_site/sites/yard/boxes.yaml: boxes: [{name, center: [x, y, z], size: [x, y, z], yaw}, ...]
+python3 tools/generate_site_model.py my_site/sites/yard/boxes.yaml my_site/sites/yard/site.xml
+# my_site/scenarios/catalog.yaml: format: 1, site: yard, scenarios: {...} as in data/scenarios/catalog.yaml
+./build/testbed_export_model my_scenario my_scenario.xml --catalog my_site/scenarios/catalog.yaml
+ros2 launch mujoco_site_testbed testbed.launch.py catalog:=$PWD/my_site/scenarios/catalog.yaml scenario:=my_scenario
+```
+
+The replay takes `"catalog"` beside `"scenario"`. After editing a `boxes.yaml`, run the generator again: the site
+model records the boxes file's checksum but the test bed does not compare it.
+
 ## The robot's data
 
 ![The robot in its neutral pose](docs/robot.png)
@@ -219,12 +245,15 @@ yard store and the services corridor. In the scenario names, `v2_` marks this si
 
 Five open-loop replays (driving, turning, an arm motion of every joint, and a drive into a column of the site) are
 compared with a reference recorded by an earlier implementation of this plant on MuJoCo 3.17.0. On MuJoCo 4.2.0 they
-agree to about 1e-10.
+agree to about 1e-10 (measured on aarch64; CI checks the test's 0.1 mm guard on x86-64 as well).
 
 ## Requirements and limits
 
 - Linux on x86-64 or aarch64 for the automatic MuJoCo download; elsewhere, set `MUJOCO_ROOT`. The bridge needs
   ROS 2 Jazzy.
+- The package installs MuJoCo 4.2.0's library and headers into its own prefix (colcon's default isolated install:
+  `install/mujoco_site_testbed`). With `--merge-install` or a shared prefix such as `/usr/local`, they may shadow
+  another MuJoCo; set `-DSITE_TESTBED_INSTALL_MUJOCO=OFF` and `MUJOCO_ROOT` to use that one instead.
 - Simulation only.
 - The robot's pose and the site's map are ground truth: no localization error, no mapping.
 - One robot.

@@ -6,9 +6,8 @@
 namespace site_testbed
 {
 // $SITE_TESTBED_DATA when set and not empty (it must be a directory, else std::runtime_error naming it); else the
-// installed share
-// directory beside this library (share/mujoco_site_testbed, found relative to the library, so a moved install works);
-// else the source tree's data/ (a build tree).
+// installed share directory beside this library (share/mujoco_site_testbed, found relative to the library, so a moved
+// install works); else the source tree's data/ (a build tree).
 std::string data_dir();
 
 // The Livox Mid-360 scan pattern: data_dir()/lidar/mid360.bin, else the installed share directory's lidar/mid360.bin

@@ -189,7 +189,8 @@ json replay(const json & input, RobotProfile profile, const std::string & site_m
   if (!input.is_object()) throw std::invalid_argument("replay: the input must be a JSON object");
   for (const auto & [key, value] : input.items())
     if (key != "start" && key != "duration_s" && key != "sample_period_s" && key != "base_commands" &&
-        key != "arm_streams" && key != "params" && key != "world" && key != "seed" && key != "scenario")
+        key != "arm_streams" && key != "params" && key != "world" && key != "seed" && key != "scenario" &&
+        key != "catalog")
       bad_entry(key, "is not a known entry");
   if (input.contains("params")) apply_overrides(profile, input.at("params"));
 
@@ -200,14 +201,18 @@ json replay(const json & input, RobotProfile profile, const std::string & site_m
   if (input.contains("scenario")) {
     if (!input.at("scenario").is_string()) bad_entry("scenario", "must be a scenario's name");
     if (input.contains("world")) bad_entry("world", "a scenario brings its own site");
+    if (input.contains("catalog") && !input.at("catalog").is_string()) bad_entry("catalog", "must be a catalog file's path");
     try {
-      scenario = ScenarioCatalog().get(input.at("scenario").get<std::string>());
+      const ScenarioCatalog catalog = input.contains("catalog") ? ScenarioCatalog(input.at("catalog").get<std::string>())
+                                                                : ScenarioCatalog();
+      scenario = catalog.get(input.at("scenario").get<std::string>());
     } catch (const std::runtime_error & e) {
       bad_entry("scenario", e.what());
     }
     setup = to_setup(*scenario);
-    model = site_model_path(scenario->site);
+    model = site_model_path(*scenario);
   } else {
+    if (input.contains("catalog")) bad_entry("catalog", "goes with a scenario");
     // "world": "site" (the given site, default) or "ground" (the ground alone: calibration replays)
     const json world = input.value("world", json("site"));
     if (world == "ground") model = data_dir() + "/sites/ground.xml";
@@ -241,6 +246,7 @@ json replay(const json & input, RobotProfile profile, const std::string & site_m
   for (size_t i = 0; i < base_commands.size(); ++i) {
     const std::string where = "base_commands[" + std::to_string(i) + "]";
     const auto c = finite_list(base_commands[i], 3, where);
+    if (c[0] < 0.0) bad_entry(where, "its time must not be negative");
     if (!commands.empty() && !(c[0] > commands.back()[0])) bad_entry(where, "its time must come after the one before");
     commands.push_back({c[0], c[1], c[2]});
   }

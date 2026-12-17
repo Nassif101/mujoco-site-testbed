@@ -61,7 +61,13 @@ struct PlantScan
 // distortion); instant: a whole scan at once when it is due.
 enum class ScanMode { Sweep, Instant };
 
-class Lidar
+// Exported although its source file is built with hidden visibility (which keeps mujoco-livox-mid360's inline
+// symbols out of this library's exports).
+class
+#if defined(__GNUC__)
+  __attribute__((visibility("default")))
+#endif
+  Lidar
 {
 public:
   // `pattern_path`: a scan pattern mujoco-livox-mid360 reads (pattern_path() for the built one). Throws

@@ -18,12 +18,18 @@ namespace site_testbed_ros
 struct BridgeConfig
 {
   std::string scenario;  // a name of the scenario catalog
+  std::string catalog;   // the catalog file ("": the test bed's)
   uint64_t seed = 1;
   double real_time_factor = 1.0;
   double clock_hz = 100.0;
   std::string run_dir;      // plant_truth.json goes here; empty: no record
   bool arm_control = false;  // the embedded controller manager; false: the arm holds its start joints
 };
+
+// The bridge's ROS parameters, declared on `node`: scenario, catalog (""), seed (1), real_time_factor (1.0), clock_hz
+// (100), run_dir (""), arm_control (false). Throws std::invalid_argument for a negative seed, rclcpp's exception for a
+// parameter of the wrong type.
+BridgeConfig declare_config(rclcpp::Node & node);
 
 class PlantBridge
 {

@@ -47,7 +47,7 @@ int main(int argc, char ** argv)
     nlohmann::json in;
     try {
       in = nlohmann::json::parse(in_file);
-    } catch (const nlohmann::json::parse_error & e) {
+    } catch (const nlohmann::json::exception & e) {  // malformed, or a number out of range
       throw std::runtime_error(input + ": " + e.what());
     }
     for (const auto & [k, v] : params.items()) in["params"][k] = v;  // the command line wins

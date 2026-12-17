@@ -198,7 +198,7 @@ def test_wheels_model_uses_urdf_wheel_dynamics(wheels, urdf):
 
 
 def test_default_profile_arm_terms_are_the_urdf_s(urdf):
-    # the URDF-based realistic mode switches the URDF's joint damping and friction on (profile_unity.yaml keeps zeros)
+    # the default realistic mode switches the URDF's joint damping and friction on (a planar test profile keeps zeros)
     profile = yaml.safe_load(PROFILE.read_text())
     for k, name in enumerate(profile["arm_joints"]):
         dyn = next(j for j in urdf.findall("joint") if j.get("name") == name).find("dynamics")

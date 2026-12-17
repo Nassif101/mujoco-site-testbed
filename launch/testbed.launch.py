@@ -1,8 +1,8 @@
 """The test bed in ROS 2: the bridge on one scenario (the plant, its clock, odometry, joint states, lidar, workers and
 the boxes for RViz), the robot's description and transforms, RViz, and optionally the arm's controllers.
 
-    ros2 launch mujoco_site_testbed testbed.launch.py [scenario:=v2_open_yard_nav] [seed:=1] [real_time_factor:=1.0]
-        [arm_control:=false] [rviz:=true] [run_dir:=]
+    ros2 launch mujoco_site_testbed testbed.launch.py [scenario:=v2_open_yard_nav] [catalog:=] [seed:=1]
+        [real_time_factor:=1.0] [arm_control:=false] [rviz:=true] [run_dir:=]
 
 Drive with /cmd_vel (e.g. `ros2 run teleop_twist_keyboard teleop_twist_keyboard`); with arm_control:=true the arm
 follows /arm_controller/follow_joint_trajectory.
@@ -23,6 +23,7 @@ def generate_launch_description():
     robot_description = (share / "robot" / "mobile_manipulator.urdf").read_text(encoding="utf-8")
     arguments = [
         DeclareLaunchArgument("scenario", default_value="v2_open_yard_nav", description="a scenario of the catalog"),
+        DeclareLaunchArgument("catalog", default_value="", description="a catalog file (empty: the test bed's)"),
         DeclareLaunchArgument("seed", default_value="1"),
         DeclareLaunchArgument("real_time_factor", default_value="1.0"),
         DeclareLaunchArgument("arm_control", default_value="false", description="the arm's controllers"),
@@ -33,6 +34,7 @@ def generate_launch_description():
         package="mujoco_site_testbed", executable="testbed_bridge", name="testbed_bridge", output="screen",
         parameters=[{
             "scenario": ParameterValue(LaunchConfiguration("scenario"), value_type=str),
+            "catalog": ParameterValue(LaunchConfiguration("catalog"), value_type=str),
             "seed": ParameterValue(LaunchConfiguration("seed"), value_type=int),
             "real_time_factor": ParameterValue(LaunchConfiguration("real_time_factor"), value_type=float),
             "arm_control": ParameterValue(LaunchConfiguration("arm_control"), value_type=bool),

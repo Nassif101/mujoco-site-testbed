@@ -1,5 +1,6 @@
-// testbed_bridge: the plant on one scenario, as ROS 2 sees a robot. Parameters: scenario (a catalog name), seed (1),
-// real_time_factor (1.0), clock_hz (100), run_dir ("": no record), arm_control (false). The bridge is the clock: its own
+// testbed_bridge: the plant on one scenario, as ROS 2 sees a robot. Parameters (declare_config in bridge.hpp): scenario,
+// catalog ("": the test bed's), seed (1), real_time_factor (1.0), clock_hz (100), run_dir ("": no record), arm_control
+// (false). The bridge is the clock: its own
 // node runs on wall time.
 #include <atomic>
 
@@ -18,14 +19,8 @@ int main(int argc, char ** argv)
   auto node = std::make_shared<rclcpp::Node>("testbed_bridge");
   int status = 0;
   try {
-    // a parameter of the wrong type throws here, into the catch below
-    site_testbed_ros::BridgeConfig config;
-    config.scenario = node->declare_parameter<std::string>("scenario", "");
-    config.seed = static_cast<uint64_t>(node->declare_parameter<int64_t>("seed", 1));
-    config.real_time_factor = node->declare_parameter<double>("real_time_factor", 1.0);
-    config.clock_hz = node->declare_parameter<double>("clock_hz", 100.0);
-    config.run_dir = node->declare_parameter<std::string>("run_dir", "");
-    config.arm_control = node->declare_parameter<bool>("arm_control", false);
+    // a parameter of the wrong type or a negative seed throws here, into the catch below
+    const site_testbed_ros::BridgeConfig config = site_testbed_ros::declare_config(*node);
     // the bridge outlives the spin thread; an exception from run() stops the thread, then the bridge writes its
     // ground truth unfinished, then the catch below logs it
     site_testbed_ros::PlantBridge bridge(node, config);

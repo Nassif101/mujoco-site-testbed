@@ -3,6 +3,7 @@
 // examples): JSON in, JSON out, no ROS. Input:
 //   {"scenario": NAME,                                            // optional: a catalog scenario (its site, obstacles,
 //                                                                 // movers and, without "start", its start)
+//    "catalog": PATH,                                             // optional: another catalog than the test bed's
 //    "start": {"base": [x, y, yaw], "q": [6]}, "duration_s": D, "sample_period_s": 0.02,
 //    "base_commands": [[t, v, omega], ...],                       // as the base received them, t from the start,
 //                                                                 // strictly increasing
@@ -26,8 +27,8 @@
 namespace site_testbed
 {
 // Overrides profile fields by name: scalars base_command_delay_s, arm_command_delay_s, base_state_delay_s,
-// arm_state_delay_s, jtc_rate_hz, and for a wheels base wheel_kv, contact_mu, contact_impratio, for a gain rule
-// gain_bandwidth_hz; the object base_skid; flags base_breakaway, gravity_ff, motion_ff; two-vectors base_lag_s,
+// arm_state_delay_s, jtc_rate_hz, effective_track_m, wheel_speed_max, and for a wheels base wheel_kv, contact_mu,
+// contact_impratio, for a gain rule gain_bandwidth_hz; the object base_skid; flags base_breakaway, gravity_ff, motion_ff; two-vectors base_lag_s,
 // base_slip; six-vectors kp, kd (without a gain rule), armature, damping, frictionloss, ff_accel_limit; "name.i" sets
 // one element (e.g. "kp.2"). Throws std::invalid_argument for an
 // unknown name, a bad index or a value the plant cannot run with (kp <= 0, a negative delay, ...).

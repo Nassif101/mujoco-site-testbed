@@ -44,6 +44,14 @@ target_compile_options(site_testbed PRIVATE -Wall -Wextra -Wpedantic)
 set_source_files_properties(src/paths.cpp PROPERTIES COMPILE_DEFINITIONS
   "SITE_TESTBED_SOURCE_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/data\";SITE_TESTBED_LIB_TO_DATA=\"${lib_to_data}\";SITE_TESTBED_BUILD_PATTERN=\"${MID360_PATTERN_FILE}\"")
 set_target_properties(site_testbed PROPERTIES INSTALL_RPATH "$ORIGIN")  # MuJoCo's library beside it
+# mid360 is private: keep its symbols out of this library's exports (a consumer may link its own mujoco-livox-mid360)
+include(CheckLinkerFlag)
+check_linker_flag(CXX "LINKER:--exclude-libs,ALL" SITE_TESTBED_LINKER_EXCLUDE_LIBS)  # GNU-style linkers
+if(SITE_TESTBED_LINKER_EXCLUDE_LIBS)
+  target_link_options(site_testbed PRIVATE "LINKER:--exclude-libs,ALL")
+endif()
+# the adapter over mid360: its inline instantiations stay hidden (site_testbed::Lidar itself is exported)
+set_source_files_properties(src/lidar.cpp PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden")
 add_dependencies(site_testbed mid360_scan_pattern)
 
 # Tools: open-loop replay, a scenario's model as MJCF.
@@ -117,9 +125,15 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
       BUILD_PATTERN="${MID360_PATTERN_FILE}" REFERENCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data/reference"
       INSTALL_LIBDIR="${CMAKE_INSTALL_LIBDIR}" INSTALL_DATADIR="${CMAKE_INSTALL_DATADIR}"
       TWO_BOXES_SITE="${CMAKE_CURRENT_SOURCE_DIR}/test/data/two_boxes.site.xml"
+      TWO_BOXES_YAML="${CMAKE_CURRENT_SOURCE_DIR}/test/data/two_boxes.yaml"
       EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
     gtest_discover_tests(test_${name} DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 300)
   endforeach()
+  # the library exports none of mid360's symbols
+  if(SITE_TESTBED_LINKER_EXCLUDE_LIBS AND CMAKE_NM)
+    add_test(NAME library_exports_no_mid360_symbols
+      COMMAND sh -c "! ${CMAKE_NM} -D --defined-only -C $<TARGET_FILE:site_testbed> | grep -q 'mid360::'")
+  endif()
   # The tools on the example and a scenario
   add_test(NAME example_drive_open_yard COMMAND testbed_replay ${CMAKE_CURRENT_SOURCE_DIR}/examples/drive_open_yard.json
            ${CMAKE_CURRENT_BINARY_DIR}/drive_open_yard.out.json)

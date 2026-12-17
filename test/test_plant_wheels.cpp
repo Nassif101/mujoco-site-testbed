@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "site_testbed/plant.hpp"
+#include "site_testbed/scenario.hpp"
 
 namespace tb = site_testbed;
 
@@ -258,4 +259,38 @@ TEST(ArmServoWheels, FrictionFeedforwardCarriesAConstantVelocity)
     err[ff] = std::abs(plant.true_state().q(0) - plant.true_state().q_ref(0));
   }
   EXPECT_LT(err[1], 0.5 * err[0]);
+}
+
+// Repeatable runs: the same scenario, seed and commands give bit-equal states and scans, on the wheels base, with a
+// worker walking and the lidar on.
+TEST(PlantWheels, SameSeedSameRunWithAWorkerAndTheLidar)
+{
+  const auto p = profile();
+  const tb::Scenario s = tb::ScenarioCatalog().get("v2_worker_crossing_nav");
+  tb::Plant a(p, tb::site_model_path(s), tb::PlantMode::Realistic), b(p, tb::site_model_path(s), tb::PlantMode::Realistic);
+  for (tb::Plant * plant : {&a, &b}) {
+    plant->reset(tb::to_setup(s), s.start, tb::start_joints(s, p), 7);
+    plant->enable_lidar();
+  }
+  tb::PlantCommand command;
+  command.v = 0.6;
+  int scans = 0;
+  for (int k = 0; k < 300; ++k) {  // 6 s: the robot comes within the worker's trigger distance after about 4.5 s
+    command.stamp = a.state().t;
+    const tb::PlantState & sa = a.step(command, 0.02);
+    const tb::PlantState & sb = b.step(command, 0.02);
+    ASSERT_EQ(sa.base.x, sb.base.x) << k;
+    ASSERT_EQ(sa.base.y, sb.base.y) << k;
+    ASSERT_EQ(sa.q, sb.q) << k;
+    while (auto scan_a = a.scan()) {
+      const auto scan_b = b.scan();
+      ASSERT_TRUE(scan_b.has_value());
+      ASSERT_EQ(scan_a->points, scan_b->points);
+      ASSERT_EQ(scan_a->geom, scan_b->geom);
+      ++scans;
+    }
+  }
+  EXPECT_GE(scans, 55);
+  EXPECT_EQ(a.mover_status().front().position, b.mover_status().front().position);
+  EXPECT_TRUE(a.mover_status().front().triggered);
 }

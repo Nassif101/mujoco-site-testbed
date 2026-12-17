@@ -12,15 +12,14 @@
 #include <rosgraph_msgs/msg/clock.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <sensor_msgs/msg/point_cloud2.hpp>
-#include <trajectory_msgs/msg/joint_trajectory.hpp>
 
 #include "site_testbed/lidar.hpp"
 #include "site_testbed/types.hpp"
 
 namespace site_testbed_ros
 {
-// The /joint_states order: the four wheels, then the arm.
-extern const std::array<std::string, 10> kJointNames;
+// The wheels' joints; /joint_states lists them, then the arm's joints in the robot profile's order.
+extern const std::array<std::string, 4> kWheelJointNames;
 
 rosgraph_msgs::msg::Clock to_clock(double t);
 
@@ -44,11 +43,10 @@ private:
   std::array<double, 4> angles_{}, speeds_{};
 };
 
-// Positions and velocities (no efforts).
+// Positions and velocities (no efforts) of the four wheels, then the arm's joints (`arm_joints`, the profile's order).
 sensor_msgs::msg::JointState to_joint_state(double t, const std::array<double, 4> & wheels,
-                                            const std::array<double, 4> & wheel_speeds,
-                                            const site_testbed::Vec6 & q,
-                                            const site_testbed::Vec6 & qd);
+                                            const std::array<double, 4> & wheel_speeds, const site_testbed::Vec6 & q,
+                                            const site_testbed::Vec6 & qd, const std::array<std::string, 6> & arm_joints);
 
 // UnitySensors' PointXYZI layout (y@0, z@4, x@8, intensity@12, FLOAT32, point_step 16), one slot per ray of the scan,
 // rays without a hit all zeros, intensity 0, in livox_frame, stamped at the scan's end.
@@ -62,9 +60,4 @@ struct MoverPose
 // /scenario/movers: the workers' box centres in the map frame, sorted by name.
 geometry_msgs::msg::PoseArray to_movers(double t, std::vector<MoverPose> movers);
 
-// An arm stream as a planner sends it to the JTC on /arm_controller/joint_trajectory: the arm
-// joints in the plant's order, stamped 0 (the JTC starts it on receipt), each point's positions, velocities and time
-// from the start.
-trajectory_msgs::msg::JointTrajectory to_joint_trajectory(const site_testbed::ArmReference & stream,
-                                                          const std::array<std::string, 6> & joints);
 }  // namespace site_testbed_ros

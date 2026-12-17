@@ -2,13 +2,17 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <string>
 
+#include <unistd.h>
+
 #include "site_testbed/replay.hpp"
 
 namespace tb = site_testbed;
+namespace fs = std::filesystem;
 using nlohmann::json;
 
 namespace
@@ -362,4 +366,37 @@ TEST(Replay, TakesAnyUnsignedSeed)
   EXPECT_EQ(replay_error(in, p), "");
   in["seed"] = -1;
   EXPECT_NE(replay_error(in, p).find("seed"), std::string::npos);
+}
+
+TEST(Replay, RunsAScenarioOfAnotherCatalog)
+{
+  // "catalog": a user's catalog, its site beside it
+  const fs::path dir = fs::temp_directory_path() / ("site_testbed_replay_own_" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir / "sites" / "yard");
+  fs::create_directories(dir / "scenarios");
+  fs::copy_file(TWO_BOXES_YAML, dir / "sites" / "yard" / "boxes.yaml");
+  fs::copy_file(TWO_BOXES_SITE, dir / "sites" / "yard" / "site.xml");
+  std::ofstream(dir / "scenarios" / "catalog.yaml")
+    << "format: 1\nsite: yard\nscenarios:\n  to_the_wall:\n    description: Toward the wall.\n"
+       "    start: [0, 0, 0]\n    arm_pose: carry\n    goals: [[2, 0, 0]]\n";
+  const auto p = tb::load_profile(PROFILE_YAML);
+  json in;
+  in["catalog"] = (dir / "scenarios" / "catalog.yaml").string();
+  in["scenario"] = "to_the_wall";
+  in["duration_s"] = 8.0;
+  in["base_commands"] = json::array();
+  for (int k = 0; k <= 400; ++k) in["base_commands"].push_back({0.02 * k, 0.4, 0.0});
+  const json out = tb::replay(in, p, site());
+  EXPECT_LT(out.at("base").back().at(0).get<double>(), 2.8);  // stopped by the wall at x 2.85 (its face), not driven 3.2 m
+  EXPECT_GT(out.at("contacts").get<long>(), 0);
+  fs::remove_all(dir);
+}
+
+TEST(Replay, RejectsANegativeCommandTime)
+{
+  const auto p = profile();
+  json in = input(p);
+  in["base_commands"][0][0] = -0.1;
+  EXPECT_NE(replay_error(in, p).find("base_commands[0]"), std::string::npos);
 }

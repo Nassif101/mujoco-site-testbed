@@ -120,8 +120,7 @@ struct GroundTruth
   Eigen::Vector3d witness_robot = Eigen::Vector3d::Zero(), witness_other = Eigen::Vector3d::Zero();
   std::vector<Contact> contacts;
   // The smallest distance between two robot geoms that can touch (the model's explicit self pairs: the panel against
-  // the base and the arm's links, the arm links that swing down against the base); +inf
-  // without such a pair.
+  // the base and the arm's links, the arm links that swing down against the base); +inf without such a pair.
   double min_self_clearance_m = std::numeric_limits<double>::infinity();
 };
 }  // namespace site_testbed

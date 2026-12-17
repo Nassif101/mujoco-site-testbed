@@ -158,6 +158,21 @@ void PlantBridge::Impl::stop_controller_manager()
   arm_linked = false;
 }
 
+BridgeConfig declare_config(rclcpp::Node & node)
+{
+  BridgeConfig config;
+  config.scenario = node.declare_parameter<std::string>("scenario", "");
+  config.catalog = node.declare_parameter<std::string>("catalog", "");
+  const int64_t seed = node.declare_parameter<int64_t>("seed", 1);
+  if (seed < 0) throw std::invalid_argument("testbed_bridge: seed must be a whole number from 0, not " + std::to_string(seed));
+  config.seed = static_cast<uint64_t>(seed);
+  config.real_time_factor = node.declare_parameter<double>("real_time_factor", 1.0);
+  config.clock_hz = node.declare_parameter<double>("clock_hz", 100.0);
+  config.run_dir = node.declare_parameter<std::string>("run_dir", "");
+  config.arm_control = node.declare_parameter<bool>("arm_control", false);
+  return config;
+}
+
 PlantBridge::PlantBridge(rclcpp::Node::SharedPtr node, BridgeConfig config) : impl_(std::make_unique<Impl>())
 {
   Impl & s = *impl_;
@@ -171,7 +186,7 @@ PlantBridge::PlantBridge(rclcpp::Node::SharedPtr node, BridgeConfig config) : im
     throw std::invalid_argument("testbed_bridge: clock_hz must be finite and > 0");
   tb::Scenario scenario;
   try {
-    scenario = tb::ScenarioCatalog().get(config.scenario);
+    scenario = (config.catalog.empty() ? tb::ScenarioCatalog() : tb::ScenarioCatalog(config.catalog)).get(config.scenario);
   } catch (const std::runtime_error & e) {
     throw std::invalid_argument(std::string("testbed_bridge: ") + e.what());
   }
@@ -187,7 +202,7 @@ PlantBridge::PlantBridge(rclcpp::Node::SharedPtr node, BridgeConfig config) : im
   const std::string profile_path = tb::data_dir() + "/robot/profile.yaml";
   auto profile = tb::load_profile(profile_path);
   profile.lidar.scan_mode = "instant";  // each scan cast at once
-  s.plant = std::make_unique<tb::Plant>(profile, tb::site_model_path(scenario.site), tb::PlantMode::Realistic);
+  s.plant = std::make_unique<tb::Plant>(profile, tb::site_model_path(scenario), tb::PlantMode::Realistic);
   s.plant->reset(s.setup, scenario.start, tb::start_joints(scenario, profile), config.seed);
   s.plant->enable_lidar();
   s.arm_target = {s.plant->state().q, tb::Vec6::Zero(), tb::Vec6::Zero()};
@@ -216,7 +231,7 @@ PlantBridge::PlantBridge(rclcpp::Node::SharedPtr node, BridgeConfig config) : im
   s.movers_pub = node->create_publisher<geometry_msgs::msg::PoseArray>("/scenario/movers", qos);
   // the site and the scenario's obstacles for RViz, once, kept for late subscribers
   s.boxes_pub = node->create_publisher<visualization_msgs::msg::MarkerArray>("/testbed/boxes", rclcpp::QoS(1).transient_local());
-  s.boxes_pub->publish(box_markers(tb::load_site_boxes(scenario.site), scenario.obstacles));
+  s.boxes_pub->publish(box_markers(tb::load_site_boxes(scenario), scenario.obstacles));
   s.tf = std::make_unique<tf2_ros::TransformBroadcaster>(*node);
   s.cmd_sub = node->create_subscription<geometry_msgs::msg::Twist>(
     "/cmd_vel", qos, [&s](geometry_msgs::msg::Twist::ConstSharedPtr m) {
@@ -264,7 +279,7 @@ void PlantBridge::run(const std::atomic<bool> * also_stop)
       }
       s.odom_pub->publish(to_odometry(state));
       s.tf->sendTransform(to_base_transform(state));
-      s.joints_pub->publish(to_joint_state(state.t, s.wheels->angles(), s.wheels->speeds(), state.q, state.qd));
+      s.joints_pub->publish(to_joint_state(state.t, s.wheels->angles(), s.wheels->speeds(), state.q, state.qd, s.arm_joints));
       if (s.truth) s.truth->tick(s.plant->ground_truth(), state.t);
     }
     if (n % kMoversEvery == 0) {  // an empty array on scenarios without movers

@@ -7,7 +7,7 @@ int main()
 {
   const tb::RobotProfile profile = tb::load_profile(tb::data_dir() + "/robot/profile.yaml");
   const tb::Scenario scenario = tb::ScenarioCatalog().get("v2_worker_crossing_nav");
-  tb::Plant plant(profile, tb::site_model_path(scenario.site), tb::PlantMode::Realistic);
+  tb::Plant plant(profile, tb::site_model_path(scenario), tb::PlantMode::Realistic);
   plant.reset(tb::to_setup(scenario), scenario.start, tb::start_joints(scenario, profile), /*seed=*/1);
   plant.enable_lidar();
   tb::PlantCommand command;

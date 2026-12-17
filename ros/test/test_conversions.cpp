@@ -94,7 +94,9 @@ TEST(Conversions, JointStateHasTheTenJointsInOrder)
   tb::Vec6 q, qd;
   q << 0.1, 0.2, 0.3, 0.4, 0.5, 0.6;
   qd << -0.1, -0.2, -0.3, -0.4, -0.5, -0.6;
-  const auto j = str::to_joint_state(3.0, {1.0, 2.0, 3.0, 4.0}, {5.0, 6.0, 7.0, 8.0}, q, qd);
+  const std::array<std::string, 6> arm{"shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint",
+                                       "wrist_1_joint",      "wrist_2_joint",       "wrist_3_joint"};
+  const auto j = str::to_joint_state(3.0, {1.0, 2.0, 3.0, 4.0}, {5.0, 6.0, 7.0, 8.0}, q, qd, arm);
   const std::vector<std::string> expected{"front_left_wheel_joint", "front_right_wheel_joint", "rear_left_wheel_joint",
                                           "rear_right_wheel_joint",  "shoulder_pan_joint",      "shoulder_lift_joint",
                                           "elbow_joint",             "wrist_1_joint",           "wrist_2_joint",
@@ -185,25 +187,6 @@ TEST(Conversions, MoversAreSortedByNameInTheMapFrame)
   EXPECT_DOUBLE_EQ(m.poses[1].orientation.w, 1.0);
 }
 
-TEST(Conversions, AnArmStreamBecomesTheNodesJointTrajectory)
-{
-  tb::ArmReference stream;
-  tb::Vec6 q0 = tb::Vec6::Constant(0.1), q1 = tb::Vec6::Constant(0.2), v1 = tb::Vec6::Constant(-0.5);
-  stream.points = {{0.0, q0, tb::Vec6::Zero()}, {0.25, q1, v1}};
-  const std::array<std::string, 6> joints{"a", "b", "c", "d", "e", "f"};
-  const auto t = str::to_joint_trajectory(stream, joints);
-  EXPECT_EQ(t.header.stamp.sec, 0);  // start on receipt
-  EXPECT_EQ(t.header.stamp.nanosec, 0u);
-  EXPECT_EQ(t.joint_names, std::vector<std::string>(joints.begin(), joints.end()));
-  ASSERT_EQ(t.points.size(), 2u);
-  EXPECT_DOUBLE_EQ(t.points[1].positions[5], 0.2);
-  EXPECT_DOUBLE_EQ(t.points[1].velocities[0], -0.5);
-  EXPECT_EQ(t.points[1].time_from_start.sec, 0);
-  EXPECT_EQ(t.points[1].time_from_start.nanosec, 250000000u);
-  EXPECT_TRUE(t.points[1].accelerations.empty());
-}
-
-// A time before zero splits into seconds and nanoseconds as ROS does (nanoseconds positive).
 TEST(Conversions, ANegativeTimeSplitsLikeRos)
 {
   const auto c = str::to_clock(-0.25);
