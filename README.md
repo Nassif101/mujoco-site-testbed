@@ -120,9 +120,10 @@ target_link_libraries(my_app PRIVATE site_testbed::site_testbed)
 ```
 
 The installed package finds its data (robot, sites, scenarios, scan pattern) next to its library, even after it is
-moved; `SITE_TESTBED_DATA` points it elsewhere. Errors are `std::exception`s that name what is wrong:
-`std::runtime_error` for files and data (a profile, a catalog), `std::invalid_argument` for inputs a call cannot run
-with (a replay's input, a step's `dt`).
+moved; `SITE_TESTBED_DATA` points it elsewhere. Errors are `std::exception`s that name what is wrong (catch
+`std::exception`): `std::runtime_error` for files and data (a profile, a catalog), `std::invalid_argument` for inputs a
+call cannot run with (a replay's input, a step's `dt`), `std::out_of_range` for a worker built in code outside the
+plant's ranges, and `std::logic_error` for calls out of order (a lidar advanced before it is attached).
 
 ## Quick start (ROS 2 Jazzy)
 
@@ -168,8 +169,8 @@ bridge's plant reads.
 The lidar's cloud keeps the layout UnitySensors' Mid-360 publishes: the fields `x`, `y`, `z` and `intensity` (always 0)
 lie in memory as y, z, x, intensity (read them by name, not by offset); a ray without a return is a point at the origin,
 although `is_dense` is true; and the cloud holds the returns from the robot itself and from its panel. The panel is not
-in the URDF, so RViz shows its points but not the panel. Crop the robot's box out (around `base_footprint`) before a
-costmap or an octree takes the cloud.
+in the URDF, so RViz shows its points but not the panel. Crop the robot and its panel out (the panel overhangs the base:
+1.24 m wide in carry) before a costmap or an octree takes the cloud.
 
 ## Scenarios
 
@@ -209,8 +210,9 @@ yard store and the services corridor. In the scenario names, `v2_` marks this si
 
 ### Your own site and scenarios
 
-A catalog finds its site beside it: for `<dir>/scenarios/catalog.yaml` with `site: yard`, the site is
-`<dir>/sites/yard/` (else the test bed's `sites/yard/`).
+A catalog in a directory named `scenarios` finds its site beside it: for `<dir>/scenarios/catalog.yaml` with
+`site: yard`, the site is `<dir>/sites/yard/`; otherwise, the test bed's `sites/yard/`. A relative catalog path counts
+from the working directory.
 
 ```bash
 mkdir -p my_site/sites/yard my_site/scenarios

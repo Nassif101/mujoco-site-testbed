@@ -71,8 +71,8 @@ ArmTarget JtcSampler::sample(const ArmReference & reference, double t, const Vec
     if (started_) ticks_ = static_cast<long>(std::floor((t - first_tick_) / period_ + 1e-9));
     Vec6 q, v;
     sample_stream(reference, q_hold, t, q, v);
-    // the realized acceleration: the commanded velocity's change since the last tick, capped per joint, zero for a still
-    // command
+    // the realized acceleration: the commanded velocity's change since the last tick, capped per joint, zero for a
+    // still command
     Vec6 a = Vec6::Zero();
     const bool still = (v.array().abs() < 1e-6).all();
     if (started_ && !still) a = ((v - held_.v) / period_).cwiseMax(-accel_limit_).cwiseMin(accel_limit_);
@@ -117,8 +117,9 @@ void ArmServo::apply(mjData * d, const ArmTarget & target, const BaseMotion & ba
 {
   Vec6 tau = Vec6::Zero();
   if (gravity_ff_ || motion_ff_) {
-    // the reference state through MuJoCo's recursive Newton-Euler: the arm at q_r, v_r, a_r; the base where it is, moving
-    // with its reference motion (world-frame planar joints from the base-frame speed, acceleration and yaw terms)
+    // the reference state through MuJoCo's recursive Newton-Euler: the arm at q_r, v_r, a_r; the base where it is,
+    // moving with its reference motion (world-frame planar joints from the base-frame speed, acceleration and yaw
+    // terms)
     mju_copy(scratch_->qpos, d->qpos, m_->nq);
     mju_zero(scratch_->qvel, m_->nv);
     mju_zero(scratch_->qacc, m_->nv);

@@ -117,10 +117,10 @@ double ray_box(const Eigen::Vector3d & o, const Eigen::Vector3d & dir, const Eig
 }
 }  // namespace
 
-// Every ray of a scan against the exact nearest world hit (static boxes and the ground plane). A ray with a point:
-// its range equals the exact one within 1e-6 m plus one float ulp of the stored point (MuJoCo's distance is double,
-// PlantScan keeps float points), same geom; on the robot or panel, nothing in the world is nearer. A ray without a point:
-// the exact world hit lies outside (0.1, 70) m, or the robot occludes it below the minimum range.
+// Every ray of a scan against the exact nearest world hit (static boxes and the ground plane). A ray with a point: its
+// range equals the exact one within 1e-6 m plus one float ulp of the stored point (MuJoCo's distance is double,
+// PlantScan keeps float points), same geom; on the robot or panel, nothing in the world is nearer. A ray without a
+// point: the exact world hit lies outside (0.1, 70) m, or the robot occludes it below the minimum range.
 class ExactRanges : public ::testing::TestWithParam<bool>
 {
 };
@@ -244,9 +244,9 @@ TEST(Lidar, DropsBelowMinRange)
     }
 }
 
-// A sensor inside a geom: MuJoCo's ray-box returns the exit face (some engines ignore a collider that contains the ray's
-// origin and see the world beyond). The livox site sits 6.7 cm above the chassis, inside no robot geom, so
-// this only matters for an obstacle placed over the sensor; the plant then reports the box's inner faces, never a zero
+// A sensor inside a geom: MuJoCo's ray-box returns the exit face (some engines ignore a collider that contains the
+// ray's origin and see the world beyond). The livox site sits 6.7 cm above the chassis, inside no robot geom, so this
+// only matters for an obstacle placed over the sensor; the plant then reports the box's inner faces, never a zero
 // range.
 TEST(Lidar, RayFromInsideGeomSeesTheExitFace)
 {

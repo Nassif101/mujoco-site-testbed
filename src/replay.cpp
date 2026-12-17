@@ -202,10 +202,14 @@ json replay(const json & input, RobotProfile profile, const std::string & site_m
     if (!input.at("scenario").is_string()) bad_entry("scenario", "must be a scenario's name");
     if (input.contains("world")) bad_entry("world", "a scenario brings its own site");
     if (input.contains("catalog") && !input.at("catalog").is_string()) bad_entry("catalog", "must be a catalog file's path");
+    std::optional<ScenarioCatalog> catalog;
     try {
-      const ScenarioCatalog catalog = input.contains("catalog") ? ScenarioCatalog(input.at("catalog").get<std::string>())
-                                                                : ScenarioCatalog();
-      scenario = catalog.get(input.at("scenario").get<std::string>());
+      catalog = input.contains("catalog") ? ScenarioCatalog(input.at("catalog").get<std::string>()) : ScenarioCatalog();
+    } catch (const std::runtime_error & e) {
+      bad_entry("catalog", e.what());
+    }
+    try {
+      scenario = catalog->get(input.at("scenario").get<std::string>());
     } catch (const std::runtime_error & e) {
       bad_entry("scenario", e.what());
     }
@@ -251,8 +255,8 @@ json replay(const json & input, RobotProfile profile, const std::string & site_m
     commands.push_back({c[0], c[1], c[2]});
   }
 
-  // the recorded arm streams, by receipt time; one without "start" (an unstamped trajectory) starts on receipt, after the
-  // arm's delay, as the closed loop's do
+  // the recorded arm streams, by receipt time; one without "start" (an unstamped trajectory) starts on receipt, after
+  // the arm's delay, as the closed loop's do
   std::vector<std::pair<double, ArmReference>> streams;
   const json arm_streams = input.value("arm_streams", json::array());
   if (!arm_streams.is_array()) bad_entry("arm_streams", "must be a list");
@@ -262,6 +266,7 @@ json replay(const json & input, RobotProfile profile, const std::string & site_m
     only(s, {"t", "start", "points"}, where);
     ArmReference r;
     const double receipt = finite(entry(s, "t", where), where + ".t");
+    if (receipt < 0.0) bad_entry(where + ".t", "must not be negative");
     r.start_time = s.contains("start") && !s.at("start").is_null() ? finite(s.at("start"), where + ".start") : receipt;
     const json & points = entry(s, "points", where);
     if (!points.is_array()) bad_entry(where + ".points", "must be a list");

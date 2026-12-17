@@ -76,7 +76,8 @@ public:
   std::vector<BodyPose> reserved_positions() const;
   void set_ideal_breakaway(bool on) { ideal_breakaway_ = on; }
   // Switches the lidar on, from now (mid-run: the first scan covers the next period) or from the next reset (off by
-  // default: runs that need no scans save its cost); `pattern_path` empty: the profile's. disable_lidar() switches it off.
+  // default: runs that need no scans save its cost); `pattern_path` empty: the profile's. disable_lidar() switches it
+  // off.
   void enable_lidar(const std::string & pattern_path = "");
   void disable_lidar() { lidar_.reset(); }
   // The oldest completed scan not yet read, if any (scans queue between reads).

@@ -199,9 +199,10 @@ ScenarioCatalog::ScenarioCatalog(const std::string & path) : path_(path)
   if (r.number(root, "format") != 1.0) r.fail("format", "must be 1 (this version reads format 1)");
   const std::string site = r.text(root, "site");
   // beside the catalog (a user's own site), else the test bed's
-  const fs::path beside = fs::absolute(path).parent_path().parent_path() / "sites" / site;
+  const fs::path catalog_dir = fs::absolute(path).lexically_normal().parent_path();
+  const fs::path beside = catalog_dir.parent_path() / "sites" / site;  // <dir>/scenarios/x.yaml -> <dir>/sites/<site>
   const fs::path installed = fs::path(data_dir()) / "sites" / site;
-  const std::string site_dir = fs::is_directory(beside) ? beside.lexically_normal().string()
+  const std::string site_dir = catalog_dir.filename() == "scenarios" && fs::is_directory(beside) ? beside.string()
                              : fs::is_directory(installed) ? installed.string() : "";
   if (site_dir.empty()) r.fail("site", site + " is in neither " + beside.string() + " nor " + installed.string());
   std::set<std::string> site_boxes;
@@ -234,9 +235,12 @@ std::string site_model_path(const std::string & site) { return data_dir() + "/si
 
 std::vector<SceneBox> load_site_boxes(const std::string & site) { return boxes_in(data_dir() + "/sites/" + site + "/boxes.yaml"); }
 
-std::string site_model_path(const Scenario & scenario) { return scenario.site_dir + "/site.xml"; }
+// a scenario built in code has no site_dir: the test bed's site of its name
+static std::string site_dir_of(const Scenario & s) { return s.site_dir.empty() ? data_dir() + "/sites/" + s.site : s.site_dir; }
 
-std::vector<SceneBox> load_site_boxes(const Scenario & scenario) { return boxes_in(scenario.site_dir + "/boxes.yaml"); }
+std::string site_model_path(const Scenario & scenario) { return site_dir_of(scenario) + "/site.xml"; }
+
+std::vector<SceneBox> load_site_boxes(const Scenario & scenario) { return boxes_in(site_dir_of(scenario) + "/boxes.yaml"); }
 
 static std::vector<SceneBox> boxes_in(const std::string & path)
 {

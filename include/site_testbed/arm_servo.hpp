@@ -1,7 +1,7 @@
 #pragma once
-// The realistic arm: the streamed reference as a joint trajectory controller (JTC) samples it, and the joint servos with
-// MuJoCo's own inverse-dynamics feedforward, entered as a shift of the servo target, so the actuators' force limits cap
-// the total.
+// The realistic arm: the streamed reference as a joint trajectory controller (JTC) samples it, and the joint servos
+// with MuJoCo's own inverse-dynamics feedforward, entered as a shift of the servo target, so the actuators' force
+// limits cap the total.
 #include <mujoco/mujoco.h>
 
 #include <vector>
@@ -25,8 +25,9 @@ struct ArmTarget
 ArmTarget limited_target(const JointTarget & target, const Vec6 & accel_limit, const Vec6 & lo, const Vec6 & hi);
 
 // The JTC at its update rate: each tick samples the stream (q, v) and the realized acceleration (the velocity change
-// since the last tick, capped per joint); between ticks the last sample holds (the drive's target).
-// The base's reference motion for the arm's feedforward: the skid-steer limiter's speed, acceleration, yaw rate and yaw acceleration, in the base frame.
+// since the last tick, capped per joint); between ticks the last sample holds (the drive's target). The base's
+// reference motion for the arm's feedforward: the skid-steer limiter's speed, acceleration, yaw rate and yaw
+// acceleration, in the base frame.
 struct BaseMotion
 {
   double speed = 0.0, acceleration = 0.0, yaw_rate = 0.0, yaw_acceleration = 0.0;
@@ -58,9 +59,9 @@ public:
   ArmServo(const ArmServo &) = delete;
   ArmServo & operator=(const ArmServo &) = delete;
 
-  // Sets the six servos' controls for `target` at the state in `d`: ctrl = q_r + (kd / kp) v_r + tau_ff / kp, tau_ff the
-  // gravity (and, with motion feedforward, the inertial, Coriolis and armature) torque of the reference from mj_rne, the
-  // base moving as `base` says.
+  // Sets the six servos' controls for `target` at the state in `d`: ctrl = q_r + (kd / kp) v_r + tau_ff / kp, tau_ff
+  // the gravity (and, with motion feedforward, the inertial, Coriolis and armature) torque of the reference from
+  // mj_rne, the base moving as `base` says.
   void apply(mjData * d, const ArmTarget & target, const BaseMotion & base);
   int qadr(int joint) const { return qadr_[joint]; }
   int dofadr(int joint) const { return dofadr_[joint]; }

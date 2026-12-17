@@ -255,8 +255,8 @@ void Plant::realistic_substep()
   const double h = kPhysicsStepS, t = d_->time;
   const std::optional<BaseCommand> base = base_commands_.at(t);
   // the base: the limiter on the command that has arrived (none yet: stand), aged from its stamp as a controller's
-  // watchdog ages the last message received, applied as a world-frame target of the planar velocity servos (zero lateral
-  // velocity in the body frame)
+  // watchdog ages the last message received, applied as a world-frame target of the planar velocity servos (zero
+  // lateral velocity in the body frame)
   const Eigen::Vector2d wanted = base ? Eigen::Vector2d(base->v, base->omega) : Eigen::Vector2d::Zero();
   const double age = base ? t - (base->stamp + profile_.base_command_delay_s) : 0.0;
   const Eigen::Vector2d u = drive_->target(wanted, age, h);

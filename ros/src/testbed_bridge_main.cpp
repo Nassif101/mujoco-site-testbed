@@ -1,7 +1,6 @@
-// testbed_bridge: the plant on one scenario, as ROS 2 sees a robot. Parameters (declare_config in bridge.hpp): scenario,
-// catalog ("": the test bed's), seed (1), real_time_factor (1.0), clock_hz (100), run_dir ("": no record), arm_control
-// (false). The bridge is the clock: its own
-// node runs on wall time.
+// testbed_bridge: the plant on one scenario, as ROS 2 sees a robot. Parameters (declare_config in bridge.hpp):
+// scenario, catalog ("": the test bed's), seed (1), real_time_factor (1.0), clock_hz (100), run_dir ("": no record),
+// arm_control (false). The bridge is the clock: its own node runs on wall time.
 #include <atomic>
 
 #include <rclcpp/rclcpp.hpp>
@@ -25,7 +24,8 @@ int main(int argc, char ** argv)
     // ground truth unfinished, then the catch below logs it
     site_testbed_ros::PlantBridge bridge(node, config);
     site_testbed_ros::SpinThread spin(node);
-    RCLCPP_INFO(node->get_logger(), "testbed_bridge: %s, seed %lu, real-time factor %.3f", config.scenario.c_str(),
+    RCLCPP_INFO(node->get_logger(), "testbed_bridge: %s%s%s, seed %lu, real-time factor %.3f", config.scenario.c_str(),
+                config.catalog.empty() ? "" : " from ", config.catalog.c_str(),
                 static_cast<unsigned long>(config.seed), config.real_time_factor);
     bridge.run(&signalled);
   } catch (const std::exception & e) {

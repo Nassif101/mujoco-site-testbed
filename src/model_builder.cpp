@@ -122,8 +122,8 @@ void apply_profile(mjModel * m, const RobotProfile & p)
     m->actuator_forcerange[2 * a] = -limit;
     m->actuator_forcerange[2 * a + 1] = limit;
   }
-  // the wheels model: the wheel motors' velocity loop, the ground's friction on the ground and the wheels (MuJoCo takes a
-  // pair's larger coefficient), the elliptic cone
+  // the wheels model: the wheel motors' velocity loop, the ground's friction on the ground and the wheels (MuJoCo takes
+  // a pair's larger coefficient), the elliptic cone
   bool wheels = false;
   for (int a = 0; a < m->nu; ++a) {
     const char * name = mj_id2name(m, mjOBJ_ACTUATOR, a);
@@ -226,8 +226,8 @@ std::string model_xml(RobotProfile profile, const std::string & site_mjcf, const
   apply_profile(m.get(), profile);
   resolve_arm_gains(m.get(), profile);  // as the plant does at reset
   if (!mj_copyBack(site.get(), m.get())) throw std::runtime_error(std::string("model_xml: ") + mjs_getError(site.get()));
-  // the extent and centre a viewer frames and clips by (its near plane scales with the extent): the site, its obstacles,
-  // the workers and the robot, not the reserved boxes parked a kilometre away
+  // the extent and centre a viewer frames and clips by (its near plane scales with the extent): the site, its
+  // obstacles, the workers and the robot, not the reserved boxes parked a kilometre away
   {
     mjData * d = mj_makeData(m.get());
     mj_kinematics(m.get(), d);

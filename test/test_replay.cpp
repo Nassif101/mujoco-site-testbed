@@ -100,8 +100,8 @@ TEST(Replay, AGapInTheCommandsLetsTheWatchdogStop)
 
 TEST(Replay, UnstampedStreamsStartOnReceiptAfterTheArmDelay)
 {
-  // a stream without "start" (an unstamped trajectory) starts when it arrives; the JTC's output reaches the drives after the
-  // arm delay, which shifts the whole motion once
+  // a stream without "start" (an unstamped trajectory) starts when it arrives; the JTC's output reaches the drives
+  // after the arm delay, which shifts the whole motion once
   double moved_at[2];
   for (const double delay : {0.0, 0.1}) {
     const auto p = profile();
@@ -399,4 +399,23 @@ TEST(Replay, RejectsANegativeCommandTime)
   json in = input(p);
   in["base_commands"][0][0] = -0.1;
   EXPECT_NE(replay_error(in, p).find("base_commands[0]"), std::string::npos);
+}
+
+TEST(Replay, NamesTheCatalogWhenItCannotBeRead)
+{
+  const auto p = profile();
+  json in;
+  in["scenario"] = "v2_open_yard_nav";
+  in["catalog"] = "/nonexistent/scenarios/catalog.yaml";
+  in["duration_s"] = 0.1;
+  const std::string error = replay_error(in, p);
+  EXPECT_EQ(error.rfind("replay: catalog:", 0), 0u) << error;
+}
+
+TEST(Replay, RejectsANegativeStreamTime)
+{
+  const auto p = profile();
+  json in = input(p);
+  in["arm_streams"][0]["t"] = -0.5;
+  EXPECT_NE(replay_error(in, p).find("arm_streams[0].t"), std::string::npos);
 }

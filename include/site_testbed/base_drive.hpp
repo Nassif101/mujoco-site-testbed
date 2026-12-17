@@ -1,7 +1,7 @@
 #pragma once
-// The realistic base drive: the command through a skid-steer controller's limiter (clamp, chassis-space rate limits with braking to zero before a reversal, the stale-command watchdog, common-factor
-// wheel-speed saturation), then optional breakaway from rest, a first-order lag and slip: the base twist the planar
-// velocity servo is asked for.
+// The realistic base drive: the command through a skid-steer controller's limiter (clamp, chassis-space rate limits
+// with braking to zero before a reversal, the stale-command watchdog, common-factor wheel-speed saturation), then
+// optional breakaway from rest, a first-order lag and slip: the base twist the planar velocity servo is asked for.
 #include <Eigen/Core>
 #include <vector>
 
@@ -25,8 +25,8 @@ struct BaseDriveParams
   double skid_w_in_place = 1.0;
 };
 
-// The skid-steer mapping onto the wheels: (left, right) wheel speeds (rad/s) of the chassis twist `u` (already limited and
-// saturated by BaseDrive): (v -+ omega b_eff / 2) / r.
+// The skid-steer mapping onto the wheels: (left, right) wheel speeds (rad/s) of the chassis twist `u` (already limited
+// and saturated by BaseDrive): (v -+ omega b_eff / 2) / r.
 Eigen::Vector2d wheel_speeds(const Eigen::Vector2d & u, double effective_track_m, double wheel_radius_m);
 
 class BaseDrive

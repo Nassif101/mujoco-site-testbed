@@ -1,7 +1,8 @@
 #pragma once
 // The scenario catalog (data/scenarios/catalog.yaml; its header describes the format): a site, and per scenario the
-// robot's start, its arm pose, the goals, the obstacles added to the site (each on the robot's map or not) and the moving
-// workers. The test bed reads it for its examples and the ROS bridge; planners read it for the goals and the known map.
+// robot's start, its arm pose, the goals, the obstacles added to the site (each on the robot's map or not) and the
+// moving workers. The test bed reads it for its examples and the ROS bridge; planners read it for the goals and the
+// known map.
 #include <Eigen/Core>
 #include <string>
 #include <vector>
@@ -54,7 +55,8 @@ private:
 std::string site_model_path(const std::string & site);
 // The site's boxes (data_dir()/sites/<site>/boxes.yaml), in the file's order.
 std::vector<SceneBox> load_site_boxes(const std::string & site);
-// The same for a scenario's site, wherever its catalog found it (Scenario::site_dir).
+// The same for a scenario's site, wherever its catalog found it (Scenario::site_dir; empty, for a scenario built in
+// code: data_dir()/sites/<site>).
 std::string site_model_path(const Scenario & scenario);
 std::vector<SceneBox> load_site_boxes(const Scenario & scenario);
 // What the plant adds to the site: every obstacle, on the map or not, and the movers.

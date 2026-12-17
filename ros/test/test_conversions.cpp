@@ -187,6 +187,7 @@ TEST(Conversions, MoversAreSortedByNameInTheMapFrame)
   EXPECT_DOUBLE_EQ(m.poses[1].orientation.w, 1.0);
 }
 
+// A time before zero splits into seconds and nanoseconds as ROS does (nanoseconds positive).
 TEST(Conversions, ANegativeTimeSplitsLikeRos)
 {
   const auto c = str::to_clock(-0.25);

@@ -1,5 +1,5 @@
-// The default realistic mode: the base stands on its wheels
-// (free body, driven wheel hinges, ground friction), the arm's gains by the bandwidth rule with the URDF's passive terms.
+// The default realistic mode: the base stands on its wheels (free body, driven wheel hinges, ground friction), the
+// arm's gains by the bandwidth rule with the URDF's passive terms.
 #include <gtest/gtest.h>
 
 #include <cmath>

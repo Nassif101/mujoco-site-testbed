@@ -1,10 +1,10 @@
 #pragma once
-// Pacing a simulation against the wall clock (the ROS bridge and any real-time loop). Sim time runs at a set real-time factor
-// against the wall clock; when the wall clock is already past a step's due time (the stack fell behind), the step goes
-// at once and the lag is recorded, so a slow run is visible instead of hidden. A step more than kLateS late counts as
-// late; one more than kStallS late is a stall, after which the schedule restarts from now rather than sprinting sim
-// time to catch up (a sprint would give the software under test less wall time per sim second and hide the stall from
-// the achieved factor). Sim time itself never goes back.
+// Pacing a simulation against the wall clock (the ROS bridge and any real-time loop). Sim time runs at a set real-time
+// factor against the wall clock; when the wall clock is already past a step's due time (the stack fell behind), the
+// step goes at once and the lag is recorded, so a slow run is visible instead of hidden. A step more than kLateS late
+// counts as late; one more than kStallS late is a stall, after which the schedule restarts from now rather than
+// sprinting sim time to catch up (a sprint would give the software under test less wall time per sim second and hide
+// the stall from the achieved factor). Sim time itself never goes back.
 
 #include <functional>
 

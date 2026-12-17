@@ -223,6 +223,29 @@ TEST(Catalog, FindsTheSiteBesideItsCatalog)
   fs::remove_all(dir);
 }
 
+TEST(Catalog, AScenarioBuiltInCodeUsesTheTestBedsSite)
+{
+  tb::Scenario s;  // no catalog: no site_dir
+  s.name = "by_hand";
+  s.site = "construction_site_v2";
+  EXPECT_EQ(tb::site_model_path(s), tb::site_model_path("construction_site_v2"));
+  EXPECT_EQ(tb::known_boxes(s).size(), tb::load_site_boxes("construction_site_v2").size());
+}
+
+TEST(Catalog, ADotInTheCatalogPathStillFindsTheSiteBesideIt)
+{
+  const fs::path dir = fs::temp_directory_path() / ("site_testbed_dot_" + std::to_string(getpid()));
+  fs::remove_all(dir);
+  fs::create_directories(dir / "sites" / "yard");
+  fs::create_directories(dir / "scenarios");
+  fs::copy_file(TWO_BOXES_YAML, dir / "sites" / "yard" / "boxes.yaml");
+  fs::copy_file(TWO_BOXES_SITE, dir / "sites" / "yard" / "site.xml");
+  std::ofstream(dir / "scenarios" / "catalog.yaml") << "format: 1\nsite: yard\nscenarios:\n  probe:\n" << kValid;
+  const tb::ScenarioCatalog own((dir / "scenarios" / "." / "catalog.yaml").string());
+  EXPECT_EQ(fs::path(own.get("probe").site_dir), dir / "sites" / "yard");
+  fs::remove_all(dir);
+}
+
 TEST(Catalog, RejectsAnUnknownSite)
 {
   const std::string error = load_error(kValid, "format: 1\nsite: the_moon\n");
@@ -285,7 +308,8 @@ TEST(ScenarioFixtures, TheTightnessSeriesTurnsTheSameObstacleWithTheRoute)
       EXPECT_NEAR(c->lo("scenario/low_beam", 2), beam[k], 1e-9) << step;
       EXPECT_NEAR(c->hi("scenario/low_beam", 2) - c->lo("scenario/low_beam", 2), 0.2, 1e-9);
     }
-    // 0.2 m deep along the travel, 3.0 m across it: x then y on the straight approach (east), y then x after the turn (north)
+    // 0.2 m deep along the travel, 3.0 m across it: x then y on the straight approach (east), y then x after the turn
+    // (north)
     EXPECT_NEAR(bs.hi("scenario/low_beam", 0) - bs.lo("scenario/low_beam", 0), 0.2, 1e-9);
     EXPECT_NEAR(bs.hi("scenario/low_beam", 1) - bs.lo("scenario/low_beam", 1), 3.0, 1e-9);
     EXPECT_NEAR(bt.hi("scenario/low_beam", 1) - bt.lo("scenario/low_beam", 1), 0.2, 1e-9);

@@ -77,8 +77,8 @@ public:
   Lidar(const Lidar &) = delete;
   Lidar & operator=(const Lidar &) = delete;
   // The model's lidar site and every geom's class; a new run from time `t`: scan 0, the window at the pattern's start,
-  // the first scan due at t + 1 / rate. `d` holds the static geoms' poses (kinematics computed): the tree for the static
-  // boxes is built from them. Throws std::runtime_error for a model without the site.
+  // the first scan due at t + 1 / rate. `d` holds the static geoms' poses (kinematics computed): the tree for the
+  // static boxes is built from them. Throws std::runtime_error for a model without the site.
   void attach(const mjModel * m, const mjData * d, uint64_t seed, double t = 0.0);
   // The rays due by time `t`, from the sensor's pose in `d` (its kinematics must be current: after mj_step, call
   // mj_kinematics or mj_fwdPosition first, or the origin is one step old). `robot`: the configuration the batches cast
