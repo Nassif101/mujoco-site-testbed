@@ -1,0 +1,5 @@
+# Generated files are compared byte for byte (and hashed): LF everywhere, whatever the host
+* text=auto eol=lf
+*.stl binary
+*.step binary
+*.png binary

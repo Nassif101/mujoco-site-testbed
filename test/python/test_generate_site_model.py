@@ -102,3 +102,26 @@ def test_door_fixtures(model, frame, opening, underside):
     assert centres[1] - centres[0] - 2 * half_width == pytest.approx(opening, abs=1e-6)
     lintel_bottom = floats(lintel.get("pos"))[2] - floats(lintel.get("size"))[2]
     assert lintel_bottom == pytest.approx(underside, abs=1e-6)
+
+
+def test_the_name_rule_holds_from_inside_the_site_directory(monkeypatch):
+    monkeypatch.chdir(SITE)
+    assert ET.fromstring(gsm.generate_site("boxes.yaml")).get("model") == "construction_site_v2"
+
+
+@pytest.mark.parametrize("text, words", [
+    ("boxes:\n  - {name: a, center: [0, 0, 0.5], size: [1, 1, 1], yaw: 0}\n  - {name: b, center: [0, 0, 0.5], size: [1, 1, 1]}\n",
+     ["box 1", "b", "yaw"]),
+    ("boxes:\n  - {name: a, center: [0, 0], size: [1, 1, 1], yaw: 0}\n", ["box 0", "center"]),
+    ("boxes:\n  - {name: a, center: [0, 0, 0.5], size: [1, 1, 1], yaw: 0}\n  - {name: a, center: [2, 0, 0.5], size: [1, 1, 1], yaw: 0}\n",
+     ["box 1", "a", "twice"]),
+    ("crates: []\n", ["boxes"]),
+    ("", ["boxes"]),
+])
+def test_a_bad_boxes_file_names_the_file_and_the_box(tmp_path, text, words):
+    boxes = tmp_path / "bad.yaml"
+    boxes.write_text(text)
+    with pytest.raises(ValueError) as error:
+        gsm.generate_site(boxes)
+    for word in [str(boxes)] + words:
+        assert word in str(error.value)

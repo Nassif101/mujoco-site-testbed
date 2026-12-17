@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_urdf_is_current():
-    assert (ROOT / "data/robot/mobile_manipulator.urdf").read_text() == urdf.urdf_text()
+    assert (ROOT / "data/robot/mobile_manipulator.urdf").read_bytes() == urdf.urdf_text().encode()  # bytes: LF endings too
 
 
 def test_urdf_meshes_exist():
@@ -21,4 +21,4 @@ def test_urdf_meshes_exist():
 
 
 def test_test_site_is_current():
-    assert (ROOT / "test/data/two_boxes.site.xml").read_text() == gsm.generate_site(ROOT / "test/data/two_boxes.yaml")
+    assert (ROOT / "test/data/two_boxes.site.xml").read_bytes() == gsm.generate_site(ROOT / "test/data/two_boxes.yaml").encode()

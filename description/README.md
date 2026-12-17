@@ -20,7 +20,7 @@ URDF + data/robot/profile.yaml     ──tools/generate_robot_model.py──► 
 Regenerate after a change, in this order:
 
 ```bash
-pip install build123d                       # only for the CAD
+pip install build123d==0.14.0               # only for the CAD (the version it was checked with)
 python3 description/cad/export.py           # STEP and STL
 python3 description/urdf/mobile_manipulator.py
 python3 tools/generate_robot_model.py

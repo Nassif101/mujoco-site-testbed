@@ -244,7 +244,7 @@ def main():
             print(f"{out.name} current" if current else f"{out} is not current")
             stale += not current
             continue
-        out.write_text(text)
+        out.write_text(text, encoding="utf-8", newline="\n")
         print(f"wrote {out}")
     return 1 if stale else 0
 

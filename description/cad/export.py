@@ -1,7 +1,7 @@
 """Regenerate the robot's CAD: each link's STEP (description/cad/generated/) and visual STL mesh (data/robot/meshes/),
 and the neutral-pose assembly's STEP, from the parametric sources in this directory (millimetres, link frames).
 
-    pip install build123d
+    pip install build123d==0.14.0
     python3 description/cad/export.py
 
 The URDF is written separately (description/urdf/mobile_manipulator.py); it references the meshes and scales them to
@@ -26,9 +26,11 @@ def main():
     meshes.mkdir(parents=True, exist_ok=True)
     for name in LINKS + ["mobile_manipulator"]:
         shape = importlib.import_module(name).gen_step()
-        export_step(shape, str(generated / f"{name}.step"))
+        if not export_step(shape, str(generated / f"{name}.step")):
+            sys.exit(f"export.py: writing {name}.step failed")
         if name != "mobile_manipulator":  # the assembly is for viewing; the URDF places the links
-            export_stl(shape, str(meshes / f"{name}.stl"))
+            if not export_stl(shape, str(meshes / f"{name}.stl")):
+                sys.exit(f"export.py: writing {name}.stl failed")
         print(f"wrote {name}")
     return 0
 
