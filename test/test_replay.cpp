@@ -91,7 +91,7 @@ TEST(Replay, AGapInTheCommandsLetsTheWatchdogStop)
 
 TEST(Replay, UnstampedStreamsStartOnReceiptAfterTheArmDelay)
 {
-  // a stream without "start" (the node's stamp 0) starts when it arrives; the JTC's output reaches the drives after the
+  // a stream without "start" (an unstamped trajectory) starts when it arrives; the JTC's output reaches the drives after the
   // arm delay, which shifts the whole motion once
   double moved_at[2];
   for (const double delay : {0.0, 0.1}) {
@@ -153,7 +153,7 @@ TEST(Replay, TakesASkidMap)
 
 TEST(Replay, OverridesTheWheelsBaseAndReportsResolvedGains)
 {
-  // the URDF-based default (amendment 2026-11-06): its wheels base and gain rule take overrides for commissioning
+  // the default profile: its wheels base and gain rule take overrides for commissioning
   const auto p = tb::load_profile(PROFILE_YAML);
   json in = input(p);
   in["world"] = "ground";

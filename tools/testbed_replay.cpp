@@ -25,7 +25,11 @@ int main(int argc, char ** argv)
         const std::string kv = next();
         const auto eq = kv.find('=');
         if (eq == std::string::npos) throw std::invalid_argument("--param needs key=value, got " + kv);
-        params[kv.substr(0, eq)] = nlohmann::json::parse(kv.substr(eq + 1));
+        try {
+          params[kv.substr(0, eq)] = nlohmann::json::parse(kv.substr(eq + 1));
+        } catch (const nlohmann::json::parse_error &) {
+          throw std::invalid_argument("--param " + kv.substr(0, eq) + ": the value is not JSON: " + kv.substr(eq + 1));
+        }
       } else if (!a.empty() && a[0] == '-') {
         throw std::invalid_argument("unknown option " + a);
       } else if (input.empty()) {
@@ -40,12 +44,19 @@ int main(int argc, char ** argv)
       throw std::invalid_argument("usage: testbed_replay IN.json OUT.json [--profile PROFILE.yaml] [--param key=value ...]");
     std::ifstream in_file(input);
     if (!in_file) throw std::runtime_error("cannot read " + input);
-    nlohmann::json in = nlohmann::json::parse(in_file);
+    nlohmann::json in;
+    try {
+      in = nlohmann::json::parse(in_file);
+    } catch (const nlohmann::json::parse_error & e) {
+      throw std::runtime_error(input + ": " + e.what());
+    }
     for (const auto & [k, v] : params.items()) in["params"][k] = v;  // the command line wins
     const auto profile = site_testbed::load_profile(profile_path);
     const auto out = site_testbed::replay(in, profile, site_testbed::data_dir() + "/sites/construction_site_v2/site.xml");
     std::ofstream out_file(output);
-    if (!(out_file << out.dump() << "\n")) throw std::runtime_error("cannot write " + output);
+    out_file << out.dump() << "\n";
+    out_file.close();
+    if (!out_file) throw std::runtime_error("cannot write " + output);
     std::cout << out.at("t").size() << " samples -> " << output << "\n";
     return 0;
   } catch (const std::exception & e) {

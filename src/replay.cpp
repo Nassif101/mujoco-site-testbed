@@ -141,7 +141,7 @@ json replay(const json & input, RobotProfile profile, const std::string & site_m
   if (every < 1 || std::abs(every * kPhysicsStepS - period) > 1e-9)
     throw std::invalid_argument("replay: sample_period_s must be a multiple of 2 ms");
 
-  // the recorded arm streams, by receipt time; one without "start" (the node's stamp 0) starts on receipt, after the
+  // the recorded arm streams, by receipt time; one without "start" (an unstamped trajectory) starts on receipt, after the
   // arm's delay, as the closed loop's do
   std::vector<std::pair<double, ArmReference>> streams;
   for (const auto & s : input.value("arm_streams", json::array())) {
