@@ -67,12 +67,22 @@ std::string load_error(const std::string & scenario, const std::string & top = "
   return catalog_error(top + "scenarios:\n  probe:\n" + scenario);
 }
 const std::string kValid = "    description: A probe.\n    start: [0, 0, 0]\n    arm_pose: carry\n    goals: [[1, 0, 0]]\n";
+
+// The scenario of a catalog file with one scenario whose text is `scenario`.
+tb::Scenario probe(const std::string & scenario)
+{
+  const fs::path path = fs::temp_directory_path() / ("site_testbed_probe_" + std::to_string(getpid()) + ".yaml");
+  std::ofstream(path) << "format: 1\nsite: construction_site_v2\nscenarios:\n  probe:\n" << scenario;
+  const tb::Scenario out = tb::ScenarioCatalog(path.string()).get("probe");
+  fs::remove(path);
+  return out;
+}
 }  // namespace
 
 TEST(Catalog, LoadsEveryScenario)
 {
   const auto names = catalog().names();
-  ASSERT_EQ(names.size(), 45u);
+  ASSERT_EQ(names.size(), 12u);
   const auto profile = tb::load_profile(PROFILE_YAML);
   for (const auto & name : names) {
     const tb::Scenario s = catalog().get(name);
@@ -111,9 +121,9 @@ TEST(Catalog, UnknownObstaclesAreInTheWorldButNotTheMap)
   const auto site = tb::load_site_boxes(s.site);
   const auto map = tb::known_boxes(s);
   EXPECT_EQ(map.size(), site.size());  // the pallet is not on the map
-  const tb::Scenario gate = catalog().get("v2_gate_right_swing_nav");  // two known posts, one unknown shelf
-  EXPECT_EQ(tb::known_boxes(gate).size(), site.size() + 2);
-  EXPECT_EQ(tb::known_boxes(gate).back().name, "gate_post_right");
+  const tb::Scenario fixture = catalog().get("tilt_fixture_nav");  // two known boxes, an unknown crate between them
+  EXPECT_EQ(tb::known_boxes(fixture).size(), site.size() + 2);
+  EXPECT_EQ(tb::known_boxes(fixture).back().name, "yawed_pallet");
 }
 
 TEST(Catalog, StartJointsAreTheArmPose)
@@ -264,27 +274,12 @@ TEST(Catalog, UnknownScenarioNamesTheCatalogFile)
   }
 }
 
-TEST(ScenarioFixtures, GateOpeningIs105)
-{
-  for (const std::string scenario : {"v2_gate_right_swing_nav", "v2_door_then_beam_nav"}) {
-    const Compiled c(scenario);
-    EXPECT_NEAR(c.lo("scenario/gate_post_left", 1) - c.hi("scenario/gate_post_right", 1), 1.05, 1e-9) << scenario;
-  }
-}
-
-TEST(ScenarioFixtures, BeamUndersides)
-{
-  EXPECT_NEAR(Compiled("v2_low_beam_123_nav").lo("scenario/low_beam", 2), 1.23, 1e-9);
-  EXPECT_NEAR(Compiled("v2_low_beam_130_nav").lo("scenario/low_beam", 2), 1.30, 1e-9);
-  EXPECT_NEAR(Compiled("v2_door_then_beam_nav").lo("scenario/low_beam", 2), 1.23, 1e-9);
-}
-
 TEST(ScenarioFixtures, OnlyTheScenarioBoxesAreAdded)
 {
-  const Compiled c("v2_gate_right_swing_nav");
+  const Compiled c("gap_turn_nav");
   int scenario_geoms = 0;
   for (int g = 0; g < c.m->ngeom; ++g) scenario_geoms += std::string(mj_id2name(c.m, mjOBJ_GEOM, g) ? mj_id2name(c.m, mjOBJ_GEOM, g) : "").rfind("scenario/", 0) == 0;
-  EXPECT_EQ(scenario_geoms, 3);  // the two posts and the shelf
+  EXPECT_EQ(scenario_geoms, 2);  // the two braces
 }
 
 TEST(ScenarioFixtures, MoversBecomeMocapBodies)
@@ -296,49 +291,30 @@ TEST(ScenarioFixtures, MoversBecomeMocapBodies)
   EXPECT_NEAR(c.m->body_pos[3 * body + 2], 0.9, 1e-12);
 }
 
-// The tightness series: four beam heights and four gap widths, each straight and after a left turn.
-TEST(ScenarioFixtures, TheTightnessSeriesTurnsTheSameObstacleWithTheRoute)
+// The raised gap after a left turn: two braces 0.27 m from the route on either side, above the base.
+TEST(ScenarioFixtures, TheRaisedGapIsCentredOnTheTurnedRoute)
 {
-  const double beam[] = {1.25, 1.23, 1.21, 1.19};  // the beam's underside (m)
-  const double gap[] = {0.30, 0.27, 0.24, 0.21};   // each brace's face from the route (m)
-  for (int k = 0; k < 4; ++k) {
-    const std::string step = std::to_string(k + 1);
-    const Compiled bs("e3_beam_straight_" + step), bt("e3_beam_turn_" + step);
-    for (const Compiled * c : {&bs, &bt}) {
-      EXPECT_NEAR(c->lo("scenario/low_beam", 2), beam[k], 1e-9) << step;
-      EXPECT_NEAR(c->hi("scenario/low_beam", 2) - c->lo("scenario/low_beam", 2), 0.2, 1e-9);
-    }
-    // 0.2 m deep along the travel, 3.0 m across it: x then y on the straight approach (east), y then x after the turn
-    // (north)
-    EXPECT_NEAR(bs.hi("scenario/low_beam", 0) - bs.lo("scenario/low_beam", 0), 0.2, 1e-9);
-    EXPECT_NEAR(bs.hi("scenario/low_beam", 1) - bs.lo("scenario/low_beam", 1), 3.0, 1e-9);
-    EXPECT_NEAR(bt.hi("scenario/low_beam", 1) - bt.lo("scenario/low_beam", 1), 0.2, 1e-9);
-    EXPECT_NEAR(bt.hi("scenario/low_beam", 0) - bt.lo("scenario/low_beam", 0), 3.0, 1e-9);
-
-    const Compiled gs("e3_gap_straight_" + step), gt("e3_gap_turn_" + step);
-    // the gap is centred on the route: y = -5.5 on the straight approach, x = -1.5 after the turn
-    EXPECT_NEAR(gs.lo("scenario/brace_left", 1) - (-5.5), gap[k], 1e-9) << step;
-    EXPECT_NEAR(-5.5 - gs.hi("scenario/brace_right", 1), gap[k], 1e-9) << step;
-    EXPECT_NEAR(-1.5 - gt.hi("scenario/brace_left", 0), gap[k], 1e-9) << step;
-    EXPECT_NEAR(gt.lo("scenario/brace_right", 0) - (-1.5), gap[k], 1e-9) << step;
-    for (const Compiled * c : {&gs, &gt})
-      for (const char * brace : {"scenario/brace_left", "scenario/brace_right"}) {
-        EXPECT_NEAR(c->lo(brace, 2), 0.75, 1e-9) << "raised above the base";
-        EXPECT_NEAR(c->hi(brace, 2), 2.2, 1e-9);
-      }
-    EXPECT_NEAR(gs.hi("scenario/brace_left", 0) - gs.lo("scenario/brace_left", 0), 0.4, 1e-9);  // deep along the travel
-    EXPECT_NEAR(gt.hi("scenario/brace_left", 1) - gt.lo("scenario/brace_left", 1), 0.4, 1e-9);
+  const Compiled gt("gap_turn_nav");
+  // the route runs north along x = -1.5 after the turn
+  EXPECT_NEAR(-1.5 - gt.hi("scenario/brace_left", 0), 0.27, 1e-9);
+  EXPECT_NEAR(gt.lo("scenario/brace_right", 0) - (-1.5), 0.27, 1e-9);
+  for (const char * brace : {"scenario/brace_left", "scenario/brace_right"}) {
+    EXPECT_NEAR(gt.lo(brace, 2), 0.75, 1e-9) << "raised above the base";
+    EXPECT_NEAR(gt.hi(brace, 2), 2.2, 1e-9);
   }
+  EXPECT_NEAR(gt.hi("scenario/brace_left", 1) - gt.lo("scenario/brace_left", 1), 0.4, 1e-9);  // deep along the travel
 }
 
 // A worker who stands between crossings: the dwell reaches the plant; a mover without one stands 0 s.
 TEST(ScenarioFixtures, DwellReachesThePlant)
 {
-  const auto leaves = tb::to_setup(catalog().get("v2_worker_hallway_leaves_nav"));
+  const std::string mover = "    movers: [{name: w, start: [0, 1], end: [0, -1], size_x: 0.5, size_y: 0.5, height: 1.8, "
+                            "speed_mps: 0.8, trigger_distance_m: 2";
+  const auto leaves = tb::to_setup(probe(kValid + mover + ", crossings: 2, dwell_s: 3}]\n"));
   ASSERT_EQ(leaves.movers.size(), 1u);
-  EXPECT_GT(leaves.movers.front().dwell_s, 0.0);
+  EXPECT_EQ(leaves.movers.front().dwell_s, 3.0);
   EXPECT_EQ(leaves.movers.front().crossings, 2);
-  const auto stays = tb::to_setup(catalog().get("v2_worker_hallway_stays_nav"));
+  const auto stays = tb::to_setup(probe(kValid + mover + "}]\n"));
   ASSERT_EQ(stays.movers.size(), 1u);
   EXPECT_EQ(stays.movers.front().dwell_s, 0.0);
 }

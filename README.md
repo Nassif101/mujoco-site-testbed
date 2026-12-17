@@ -26,14 +26,14 @@ Use it from C++ without ROS (fast, repeatable runs), or through ROS 2 as a robot
   1.30 m doors, a scaffold tunnel under a 1.42 m ledger, a yard store, a laydown chicane and a services corridor
   ([data/sites/](data/sites/construction_site_v2/boxes.yaml)). A generator turns any boxes file into a site
   model.
-- **The scenario catalog**: 45 scenarios
+- **The scenario catalog**: 12 scenarios, one per obstacle configuration
   ([data/scenarios/catalog.yaml](data/scenarios/catalog.yaml)). Each has a start, goals, and obstacles added
   to the site, and some have moving workers. They include:
   - doors narrower than the carried panel;
   - low beams the panel must pass under;
   - beams and boards tilted across a lane;
   - obstacles missing from the robot's map;
-  - workers who cross, stop in the lane, or wait in a hallway.
+  - workers who cross or stop in the lane.
 - **Moving workers.** Each worker walks between two points once the robot comes near, possibly several times with
   pauses between. It waits while the robot is close; it can also be told not to wait.
 - **The lidar.** Livox's non-repetitive scan pattern at 10 Hz × 20000 points, with seeded noise. It comes from
@@ -45,6 +45,8 @@ Use it from C++ without ROS (fast, repeatable runs), or through ROS 2 as a robot
   - contacts, counted in every physics substep;
   - self-clearance;
   - each worker's clearance to the robot and to the panel.
+- **A scenario runner** for any controller: it runs the controller on a scenario, judges each goal from the ground
+  truth, and writes the run's summary and log ([runner.hpp](include/site_testbed/runner.hpp)).
 - **Run logs.** A compact binary format for a run's frames (state, scans, events), with its writer and reader
   ([run_log.hpp](include/site_testbed/run_log.hpp), [frames.hpp](include/site_testbed/frames.hpp)), for tools that
   record runs and play them back.
@@ -117,6 +119,44 @@ int main()
 ```cmake
 find_package(mujoco_site_testbed REQUIRED)   # after `cmake --install build --prefix <prefix>`
 target_link_libraries(my_app PRIVATE site_testbed::site_testbed)
+```
+
+### Running a controller
+
+A controller reads a `SimRobot` and steps it; the runner starts the scenario, judges its goals in order from the ground
+truth the controller never sees (reached: the true base pose within 0.15 m and 0.15 rad, the base at rest), and writes
+`summary.json` and `run.mmlog` (Hello and State frames) when given a directory:
+
+```cpp
+#include "site_testbed/runner.hpp"
+
+namespace tb = site_testbed;
+
+class Forward : public tb::Controller
+{
+public:
+  std::string name() const override { return "forward"; }
+  void start(const tb::Scenario &, tb::SimRobot &) override {}
+  bool cycle(tb::SimRobot & robot) override  // false: finished
+  {
+    tb::PlantCommand command;
+    command.stamp = robot.time();
+    command.v = 0.3;
+    robot.step(command, 0.02);  // read robot.state() and robot.scan() before
+    return robot.time() < 10.0;
+  }
+};
+
+int main()
+{
+  tb::RunOptions options;
+  options.scenario = "v2_open_yard_nav";  // seed 1, the realistic plant, the start perturbed by the seed
+  options.out_dir = "run";
+  Forward controller;
+  const tb::RunResult result = tb::run_scenario(options, controller);
+  // result.goals: reached, time_s, min_clearance_m, contact_steps; result.end: "finished", "time limit", "error: ..."
+  return result.end == "finished" ? 0 : 1;
+}
 ```
 
 The installed package finds its data (robot, sites, scenarios, scan pattern) next to its library, even after it is
@@ -194,6 +234,21 @@ v2_unknown_pallet_nav:
 - Workers (`movers`) have a start, an end, a box size, a speed, the robot's trigger distance, a number of crossings
   and a pause between them.
 
+| Scenario | Configuration |
+|---|---|
+| `v2_open_yard_nav` | Open ground: 10 m across the delivery yard |
+| `v2_door_105_nav` | A door (B, 1.05 m) narrower than the carried panel |
+| `v2_chicane_nav` | Clutter: the laydown yard's chicane of pallet stacks |
+| `gap_turn_nav` | A 0.54 m gap between braces raised above the base, after a 90° turn |
+| `tilt_beam_nav` | A beam sloping sideways across a 1.4 m lane |
+| `tilt_gap_nav` | A leaning gap between a sloped beam and a board below it |
+| `v2_unknown_pallet_nav` | An unmapped pallet on the route |
+| `v2_low_beam_123_nav` | An unmapped beam 1.23 m high, below the panel's top |
+| `v2_worker_crossing_nav` | A worker crossing the route |
+| `v2_worker_stops_in_lane_nav` | A worker who steps onto the route and stays |
+| `showcase_nav` | A tour: the pallet, the tilted passages, the low beam, a raised gap and a crossing worker |
+| `tilt_fixture_nav` | Rolled, tilted and yawed boxes in one scene (a geometry fixture) |
+
 The catalog's header documents every key. The loader rejects unknown or repeated keys and values the plant cannot run
 with, and its error names the file, the scenario and the key.
 
@@ -204,9 +259,7 @@ with, and its error names the file, the scenario and the key.
 The scenarios' descriptions name places on this plan: the spine (the main road from the gate), the walkways W1 and W2
 that cross it, the building's doors A (1.30 m) and B (1.05 m), its corridor C1, hallway H, rooms R1 and R4, store S
 and east bay, the scaffold tunnel with its H1 ledger at 1.42 m, the laydown yard, the delivery yard with its skip, the
-yard store and the services corridor. In the scenario names, `v2_` marks this site and `_nav` a drive to a goal; the
-`e3_` scenarios are two series that tighten one dimension in four steps: a beam's height (`e3_beam_*`, 1.25 to
-1.19 m) and a gap's width (`e3_gap_*`, 0.60 to 0.42 m), each straight ahead and after a turn.
+yard store and the services corridor. In the scenario names, `v2_` marks this site and `_nav` a drive to a goal.
 
 ### Your own site and scenarios
 
@@ -263,7 +316,7 @@ agree to about 1e-10 (measured on aarch64; CI checks the test's 0.1 mm guard on 
 Future work:
 
 - Synthetic localization errors, and a SLAM example in place of the ground-truth pose and map.
-- A second robot.
+- More robots and sensors behind the same plant and runner.
 
 ## License and credits
 

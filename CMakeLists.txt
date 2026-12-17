@@ -34,7 +34,7 @@ file(RELATIVE_PATH lib_to_data ${CMAKE_INSTALL_FULL_LIBDIR} ${CMAKE_INSTALL_FULL
 # The test bed: robot profile, plant, frames and run log.
 add_library(site_testbed SHARED
   src/paths.cpp src/frames.cpp src/run_log.cpp src/pacer.cpp src/movers.cpp src/base_drive.cpp src/arm_servo.cpp
-  src/robot_profile.cpp src/model_builder.cpp src/lidar.cpp src/plant.cpp src/replay.cpp src/scenario.cpp)
+  src/robot_profile.cpp src/model_builder.cpp src/lidar.cpp src/plant.cpp src/replay.cpp src/scenario.cpp src/runner.cpp)
 target_include_directories(site_testbed PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(site_testbed
@@ -114,7 +114,7 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
   set(site_dir ${CMAKE_CURRENT_SOURCE_DIR}/data/sites/construction_site_v2)
   file(SHA256 ${site_dir}/boxes.yaml boxes_sha256)
   foreach(name paths frames movers base_drive robot_profile arm_servo plant_ideal plant_realistic plant_wheels lidar
-               site_model site replay reference scenario)
+               site_model site replay reference scenario runner)
     add_executable(test_${name} test/test_${name}.cpp)
     # mid360: the lidar tests read the scan pattern's directions for their expected ranges
     target_link_libraries(test_${name} PRIVATE site_testbed mid360 GTest::gtest_main yaml-cpp::yaml-cpp)
