@@ -10,6 +10,8 @@
 #include <regex>
 #include <string>
 
+#include <Eigen/Geometry>
+
 #include "site_testbed/model_builder.hpp"
 #include "site_testbed/paths.hpp"
 #include "site_testbed/scenario.hpp"
@@ -44,11 +46,11 @@ struct Compiled
   double hi(const std::string & name, int axis) const { return m->geom_pos[3 * geom(name) + axis] + m->geom_size[3 * geom(name) + axis]; }
 };
 
-// A catalog file with one scenario whose text is `scenario` (YAML, indented under its name); the loader's error.
-std::string load_error(const std::string & scenario, const std::string & top = "format: 1\nsite: construction_site_v2\n")
+// The loader's error for a catalog file of `text` ("" when it loads).
+std::string catalog_error(const std::string & text)
 {
   const fs::path path = fs::temp_directory_path() / ("site_testbed_catalog_" + std::to_string(getpid()) + ".yaml");
-  std::ofstream(path) << top << "scenarios:\n  probe:\n" << scenario;
+  std::ofstream(path) << text;
   std::string error;
   try {
     tb::ScenarioCatalog c(path.string());
@@ -57,6 +59,12 @@ std::string load_error(const std::string & scenario, const std::string & top = "
   }
   fs::remove(path);
   return error;
+}
+
+// A catalog file with one scenario whose text is `scenario` (YAML, indented under its name); the loader's error.
+std::string load_error(const std::string & scenario, const std::string & top = "format: 1\nsite: construction_site_v2\n")
+{
+  return catalog_error(top + "scenarios:\n  probe:\n" + scenario);
 }
 const std::string kValid = "    description: A probe.\n    start: [0, 0, 0]\n    arm_pose: carry\n    goals: [[1, 0, 0]]\n";
 }  // namespace
@@ -155,6 +163,41 @@ TEST(Catalog, RejectsMalformedValuesNamingTheKey)
             std::string::npos);
   EXPECT_NE(load_error(kValid, "format: 2\nsite: construction_site_v2\n").find("format"), std::string::npos);
   EXPECT_EQ(load_error(kValid), "");  // the probe itself loads
+}
+
+TEST(Catalog, RejectsADuplicateKeyOrName)
+{
+  EXPECT_NE(load_error(kValid + "    goals: [[2, 0, 0]]\n").find("goals twice"), std::string::npos);
+  EXPECT_NE(load_error(kValid + "    obstacles: [{name: b, x: 1, y: 1, size_x: 1, size_y: 1, height: 1, height: 2}]\n")
+              .find("height twice"),
+            std::string::npos);
+  const std::string twice = catalog_error("format: 1\nsite: construction_site_v2\nscenarios:\n  probe:\n" + kValid +
+                                          "  probe:\n" + kValid);
+  EXPECT_NE(twice.find("probe twice"), std::string::npos) << twice;
+}
+
+TEST(Catalog, RejectsMoversThePlantCannotRun)
+{
+  const std::string head = kValid + "    movers: [{name: w, start: [0, 1], end: [0, -1], size_x: 0.5, size_y: 0.5, height: 1.8, ";
+  const auto error = [&](const std::string & rest) { return load_error(head + rest + "}]\n"); };
+  EXPECT_EQ(error("speed_mps: 0.8, trigger_distance_m: 2"), "");  // within the plant's ranges
+  EXPECT_NE(error("speed_mps: 3, trigger_distance_m: 2").find("speed_mps"), std::string::npos);
+  EXPECT_NE(error("speed_mps: 0.8, trigger_distance_m: 25").find("trigger_distance_m"), std::string::npos);
+  EXPECT_NE(error("speed_mps: 0.8, trigger_distance_m: 2, crossings: 11").find("crossings"), std::string::npos);
+  EXPECT_NE(error("speed_mps: 0.8, trigger_distance_m: 2, crossings: 1e10").find("crossings"), std::string::npos);
+  EXPECT_NE(error("speed_mps: 0.8, trigger_distance_m: 2, dwell_s: 700").find("dwell_s"), std::string::npos);
+  EXPECT_NE(load_error(kValid + "    movers: [{name: w, start: [0, 1], end: [0, 1], size_x: 0.5, size_y: 0.5, height: 1.8, "
+                                "speed_mps: 0.8, trigger_distance_m: 2}]\n").find("end"),
+            std::string::npos);  // a segment shorter than 0.1 m
+}
+
+TEST(Catalog, RejectsAnObstacleBelowTheGroundOrNamedLikeASiteBox)
+{
+  EXPECT_NE(load_error(kValid + "    obstacles: [{name: b, x: 1, y: 1, z: -0.5, size_x: 1, size_y: 1, height: 1}]\n").find("z"),
+            std::string::npos);
+  const std::string site_box = tb::load_site_boxes("construction_site_v2").front().name;
+  const std::string error = load_error(kValid + "    obstacles: [{name: \"" + site_box + "\", x: 1, y: 1, size_x: 1, size_y: 1, height: 1}]\n");
+  EXPECT_NE(error.find(site_box), std::string::npos) << error;
 }
 
 TEST(Catalog, RejectsAnUnknownSite)
@@ -268,6 +311,48 @@ TEST(ScenarioFixtures, CopiesRollAndPitch)
     tilted_unknown |= !s.obstacles[i].known && (s.obstacles[i].box.roll != 0.0 || s.obstacles[i].box.pitch != 0.0);
   }
   EXPECT_TRUE(tilted_unknown);  // the tilted crate
+}
+
+TEST(ScenarioFixtures, TheTiltFixturesBoxesAreTurnedGeoms)
+{
+  const Compiled c("tilt_fixture_nav");
+  const auto quat_is = [&](const std::string & name, const Eigen::Quaterniond & q) {
+    const mjtNum * g = c.m->geom_quat + 4 * c.geom(name);
+    EXPECT_NEAR(std::abs(g[0] * q.w() + g[1] * q.x() + g[2] * q.y() + g[3] * q.z()), 1.0, 1e-12) << name;
+  };
+  const Eigen::Vector3d x = Eigen::Vector3d::UnitX(), y = Eigen::Vector3d::UnitY(), z = Eigen::Vector3d::UnitZ();
+  quat_is("scenario/tilted_beam", Eigen::Quaterniond(Eigen::AngleAxisd(0.15, x)));
+  quat_is("scenario/tilted_crate", Eigen::Quaterniond(Eigen::AngleAxisd(0.3, y) * Eigen::AngleAxisd(0.2, x)));
+  quat_is("scenario/yawed_pallet", Eigen::Quaterniond(Eigen::AngleAxisd(0.6, z)));
+  EXPECT_NEAR(c.m->geom_pos[3 * c.geom("scenario/tilted_beam") + 2], 1.6, 1e-12);  // it turns about its centre
+}
+
+TEST(ModelBuilder, TheExportHasTheScenariosStartAsAKeyframe)
+{
+  const tb::Scenario s = catalog().get("showcase_nav");
+  auto profile = tb::load_profile(PROFILE_YAML);
+  const tb::Vec6 q0 = tb::start_joints(s, profile);
+  const std::string xml = tb::model_xml(profile, tb::site_model_path(s.site), tb::to_setup(s), true,
+                                        tb::StartState{s.start, q0});
+  const fs::path path = fs::temp_directory_path() / ("site_testbed_key_" + std::to_string(getpid()) + ".xml");
+  std::ofstream(path) << xml;
+  char error[1000] = "";
+  mjModel * m = mj_loadXML(path.string().c_str(), nullptr, error, sizeof(error));
+  fs::remove(path);
+  ASSERT_NE(m, nullptr) << error;
+  const int key = mj_name2id(m, mjOBJ_KEY, "start");
+  ASSERT_GE(key, 0);
+  mjData * d = mj_makeData(m);
+  mj_resetDataKeyframe(m, d, key);
+  mj_forward(m, d);
+  const int base = mj_name2id(m, mjOBJ_BODY, "base_footprint");
+  EXPECT_NEAR(d->xpos[3 * base], s.start.x, 1e-9);
+  EXPECT_NEAR(d->xpos[3 * base + 1], s.start.y, 1e-9);
+  EXPECT_NEAR(std::atan2(d->xmat[9 * base + 3], d->xmat[9 * base]), s.start.yaw, 1e-9);
+  for (int i = 0; i < 6; ++i)
+    EXPECT_NEAR(d->qpos[m->jnt_qposadr[mj_name2id(m, mjOBJ_JOINT, profile.arm_joints[i].c_str())]], q0(i), 1e-9) << i;
+  mj_deleteData(d);
+  mj_deleteModel(m);
 }
 
 TEST(ModelBuilder, ExportedModelLoadsLikeTheComposedOne)

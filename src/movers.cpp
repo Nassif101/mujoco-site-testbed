@@ -30,7 +30,7 @@ double MoverMotion::owed_dwell(double walked, double dwelled) const
 std::pair<double, double> MoverMotion::advance(double walked, double dwelled, double step) const
 {
   const double total = spec_.crossings * length_;
-  if (spec_.dwell_s <= 0.0) return {std::min(walked + spec_.speed_mps * step, total), dwelled};  // as before 5C
+  if (spec_.dwell_s <= 0.0) return {std::min(walked + spec_.speed_mps * step, total), dwelled};
   double left = std::max(0.0, step);
   while (left > 1e-12 && walked < total) {
     const double owed = owed_dwell(walked, dwelled);

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <initializer_list>
 #include <optional>
 #include <cmath>
 #include <map>
@@ -19,12 +20,12 @@ using nlohmann::json;
 
 namespace
 {
-Vec6 vec6(const json & j)
+// An override's number: finite, else std::invalid_argument naming the parameter.
+double param_number(const json & v, const std::string & key)
 {
-  if (!j.is_array() || j.size() != 6) throw std::invalid_argument("replay: expected six numbers, got " + j.dump());
-  Vec6 v;
-  for (int i = 0; i < 6; ++i) v(i) = j.at(i).get<double>();
-  return v;
+  if (!v.is_number() || !std::isfinite(v.get<double>()))
+    throw std::invalid_argument("replay: params." + key + " must be a finite number, not " + v.dump());
+  return v.get<double>();
 }
 
 std::vector<double> list(const Vec6 & v) { return {v.data(), v.data() + 6}; }
@@ -66,6 +67,7 @@ std::map<std::string, Field> fields(RobotProfile & p)
 
 void apply_overrides(RobotProfile & profile, const json & params)
 {
+  if (!params.is_object()) throw std::invalid_argument("replay: params must map names to values");
   auto known = fields(profile);
   for (const auto & [key, value] : params.items()) {
     if (profile.base_model != BaseModel::Wheels && (key == "wheel_kv" || key == "contact_mu" || key == "contact_impratio"))
@@ -91,6 +93,7 @@ void apply_overrides(RobotProfile & profile, const json & params)
     Field & f = it->second;
     if (f.flag) {
       if (dot != std::string::npos) throw std::invalid_argument("replay: " + name + " is a flag, not a list: " + key);
+      if (!value.is_boolean()) throw std::invalid_argument("replay: params." + key + " must be true or false");
       *f.flag = value.get<bool>();
     } else if (dot != std::string::npos) {
       const std::string index = key.substr(dot + 1);
@@ -98,13 +101,13 @@ void apply_overrides(RobotProfile & profile, const json & params)
         throw std::invalid_argument("replay: bad index in " + key);
       const int i = std::stoi(index);
       if (i < 0 || i >= f.size) throw std::invalid_argument("replay: index out of range in " + key);
-      f.values[i] = value.get<double>();
+      f.values[i] = param_number(value, key);
     } else if (f.size == 1) {
-      f.values[0] = value.get<double>();
+      f.values[0] = param_number(value, key);
     } else {
       if (!value.is_array() || static_cast<int>(value.size()) != f.size)
         throw std::invalid_argument("replay: " + key + " needs " + std::to_string(f.size) + " numbers");
-      for (int i = 0; i < f.size; ++i) f.values[i] = value.at(i).get<double>();
+      for (int i = 0; i < f.size; ++i) f.values[i] = param_number(value.at(i), key);
     }
   }
   // what the servo and the queues need (the profile loader's own checks)
@@ -163,9 +166,20 @@ Vec6 finite_vec6(const json & j, const std::string & where)
   return Eigen::Map<const Vec6>(v.data());
 }
 
-const json & entry(const json & j, const std::string & key, const std::string & where)
+// Every key of `j` must be one of `allowed`.
+void only(const json & j, std::initializer_list<const char *> allowed, const std::string & where)
 {
-  if (!j.is_object() || !j.contains(key)) bad_entry(where, "needs " + key);
+  if (!j.is_object()) bad_entry(where, "must be an object");
+  for (const auto & item : j.items()) {
+    bool known = false;
+    for (const char * key : allowed) known |= item.key() == key;
+    if (!known) bad_entry(where + "." + item.key(), "is not a known entry");
+  }
+}
+
+const json & entry(const json & j, const char * key, const std::string & where)
+{
+  if (!j.is_object() || !j.contains(key)) bad_entry(where, std::string("needs ") + key);
   return j.at(key);
 }
 }  // namespace
@@ -203,6 +217,7 @@ json replay(const json & input, RobotProfile profile, const std::string & site_m
   Vec6 q0;
   if (input.contains("start")) {
     const json & start = input.at("start");
+    only(start, {"base", "q"}, "start");
     const auto b = finite_list(entry(start, "base", "start"), 3, "start.base");
     base = {b[0], b[1], b[2]};
     q0 = finite_vec6(entry(start, "q", "start"), "start.q");
@@ -221,7 +236,7 @@ json replay(const json & input, RobotProfile profile, const std::string & site_m
 
   // the base commands: [t, v, omega] at strictly increasing times
   std::vector<std::array<double, 3>> commands;
-  const json & base_commands = input.value("base_commands", json::array());
+  const json base_commands = input.value("base_commands", json::array());
   if (!base_commands.is_array()) bad_entry("base_commands", "must be a list");
   for (size_t i = 0; i < base_commands.size(); ++i) {
     const std::string where = "base_commands[" + std::to_string(i) + "]";
@@ -233,11 +248,12 @@ json replay(const json & input, RobotProfile profile, const std::string & site_m
   // the recorded arm streams, by receipt time; one without "start" (an unstamped trajectory) starts on receipt, after the
   // arm's delay, as the closed loop's do
   std::vector<std::pair<double, ArmReference>> streams;
-  const json & arm_streams = input.value("arm_streams", json::array());
+  const json arm_streams = input.value("arm_streams", json::array());
   if (!arm_streams.is_array()) bad_entry("arm_streams", "must be a list");
   for (size_t i = 0; i < arm_streams.size(); ++i) {
     const std::string where = "arm_streams[" + std::to_string(i) + "]";
     const json & s = arm_streams[i];
+    only(s, {"t", "start", "points"}, where);
     ArmReference r;
     const double receipt = finite(entry(s, "t", where), where + ".t");
     r.start_time = s.contains("start") && !s.at("start").is_null() ? finite(s.at("start"), where + ".start") : receipt;
@@ -245,15 +261,18 @@ json replay(const json & input, RobotProfile profile, const std::string & site_m
     if (!points.is_array()) bad_entry(where + ".points", "must be a list");
     for (size_t k = 0; k < points.size(); ++k) {
       const std::string at = where + ".points[" + std::to_string(k) + "]";
-      r.points.push_back({finite(entry(points[k], "t", at), at + ".t"), finite_vec6(entry(points[k], "q", at), at),
-                          finite_vec6(entry(points[k], "v", at), at)});
+      only(points[k], {"t", "q", "v"}, at);
+      const double t = finite(entry(points[k], "t", at), at + ".t");
+      if (!r.points.empty() && !(t > r.points.back().t)) bad_entry(at, "its time must come after the one before");
+      r.points.push_back({t, finite_vec6(entry(points[k], "q", at), at), finite_vec6(entry(points[k], "v", at), at)});
     }
     streams.emplace_back(receipt, std::move(r));
   }
   std::stable_sort(streams.begin(), streams.end(), [](const auto & a, const auto & b) { return a.first < b.first; });
 
-  const json & seed = input.value("seed", json(1));
-  if (!seed.is_number_integer() || seed.get<long long>() < 0) bad_entry("seed", "must be a whole number from 0");
+  const json seed = input.value("seed", json(1));
+  if (!seed.is_number_unsigned() && !(seed.is_number_integer() && seed.get<long long>() >= 0))
+    bad_entry("seed", "must be a whole number from 0");
   Plant plant(profile, model, PlantMode::Realistic);
   plant.reset(setup, base, q0, seed.get<uint64_t>());
   json out = {{"t", json::array()},  {"base", json::array()}, {"twist", json::array()},

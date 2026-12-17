@@ -5,6 +5,7 @@
 // mover/<name>, group 4). Physics options are the plant's: 2 ms, implicitfast.
 #include <mujoco/mujoco.h>
 
+#include <optional>
 #include <string>
 
 #include "site_testbed/robot_profile.hpp"
@@ -26,10 +27,17 @@ inline Eigen::Vector3d reserved_park(int i) { return {1000.0 + 10.0 * i, 1000.0,
 // wheels, the elliptic cone with the profile's impratio, the wheel motors' kv); else the planar model.
 mjModel * build_model(const RobotProfile & profile, const std::string & site_mjcf, const ScenarioSetup & scenario,
                       bool wheels = false);
+// The robot's start for an exported model's keyframe: the base pose and the arm joints (the profile's order).
+struct StartState
+{
+  Pose2 base;
+  Vec6 q = Vec6::Zero();
+};
 // The same model as MJCF, with the profile's gains (resolved by the gain rule), passive terms, drives and contact
-// settings written in, for MuJoCo's own tools (simulate). Throws std::runtime_error with MuJoCo's message.
+// settings written in, for MuJoCo's own tools (simulate); with `start`, a keyframe "start" puts the robot there (the
+// arm clamped to its limits), as the plant's reset does. Throws std::runtime_error with MuJoCo's message.
 std::string model_xml(RobotProfile profile, const std::string & site_mjcf, const ScenarioSetup & scenario,
-                      bool wheels = false);
+                      bool wheels = false, const std::optional<StartState> & start = std::nullopt);
 
 // Under the profile's gain rule: kp = I w^2, kd = 2 zeta I w per arm joint, I the joint-space inertia's diagonal
 // (armature included) with the arm at the rule's pose, w = 2 pi bandwidth; written into `profile` and the model's

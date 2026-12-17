@@ -20,17 +20,19 @@ struct Reader
 
   [[noreturn]] void fail(const std::string & key, const std::string & what) const
   {
-    throw std::runtime_error(where + ": " + key + " " + what);
+    throw std::runtime_error(where + ": " + (key.empty() ? "" : key + " ") + what);
   }
   Reader in(const std::string & part) const { return {where + ": " + part}; }
 
-  // Every key of `node` must be one of `allowed`.
+  // Every key of `node` must be one of `allowed`, once (YAML would keep a repeated key, and yaml-cpp read the first).
   void only(const YAML::Node & node, const std::set<std::string> & allowed) const
   {
     if (!node.IsMap()) fail("", "must be a mapping");
+    std::set<std::string> seen;
     for (const auto & item : node) {
       const std::string key = item.first.as<std::string>();
       if (!allowed.count(key)) fail(key, "is not a known key");
+      if (!seen.insert(key).second) fail(key, "twice");
     }
   }
   YAML::Node at(const YAML::Node & node, const std::string & key) const
@@ -90,14 +92,17 @@ struct Reader
   }
 };
 
-Obstacle obstacle(const Reader & r, const YAML::Node & o)
+Obstacle obstacle(const Reader & r, const YAML::Node & o, const std::set<std::string> & site_boxes)
 {
   r.only(o, {"name", "x", "y", "z", "size_x", "size_y", "height", "yaw", "roll", "pitch", "known"});
   Obstacle out;
   SceneBox & b = out.box;
   b.name = r.text(o, "name");
+  if (site_boxes.count(b.name)) r.fail("name", b.name + " is a box of the site already");
   const double height = r.positive(o, "height");
-  b.center = {r.number(o, "x"), r.number(o, "y"), r.number_or(o, "z", 0.0) + height / 2.0};
+  const double bottom = r.number_or(o, "z", 0.0);
+  if (bottom < 0.0) r.fail("z", "must not be negative (the bottom's height above the ground)");
+  b.center = {r.number(o, "x"), r.number(o, "y"), bottom + height / 2.0};
   b.size = {r.positive(o, "size_x"), r.positive(o, "size_y"), height};
   b.yaw = r.number_or(o, "yaw", 0.0);
   b.roll = r.number_or(o, "roll", 0.0);
@@ -122,17 +127,23 @@ MoverSpec mover(const Reader & r, const YAML::Node & m)
   out.start = {start[0], start[1]};
   out.end = {end[0], end[1]};
   out.size = {r.positive(m, "size_x"), r.positive(m, "size_y"), r.positive(m, "height")};
+  // the plant's ranges for a mover (MoverMotion)
+  if ((out.end - out.start).norm() < 0.1) r.fail("end", "must lie at least 0.1 m from start");
   out.speed_mps = r.positive(m, "speed_mps");
+  if (out.speed_mps > 2.0) r.fail("speed_mps", "must be at most 2 m/s");
   out.trigger_distance_m = r.positive(m, "trigger_distance_m");
+  if (out.trigger_distance_m > 20.0) r.fail("trigger_distance_m", "must be at most 20 m");
   const double crossings = r.number_or(m, "crossings", 1.0);
-  if (crossings < 1.0 || crossings != std::floor(crossings)) r.fail("crossings", "must be a whole number from 1");
+  if (!(crossings >= 1.0 && crossings <= 10.0) || crossings != std::floor(crossings))
+    r.fail("crossings", "must be a whole number from 1 to 10");
   out.crossings = static_cast<int>(crossings);
   out.dwell_s = r.number_or(m, "dwell_s", 0.0);
-  if (out.dwell_s < 0.0) r.fail("dwell_s", "must not be negative");
+  if (!(out.dwell_s >= 0.0 && out.dwell_s <= 600.0)) r.fail("dwell_s", "must lie in [0, 600] s");
   return out;
 }
 
-Scenario scenario(const Reader & r, const std::string & name, const std::string & site, const YAML::Node & s)
+Scenario scenario(const Reader & r, const std::string & name, const std::string & site, const YAML::Node & s,
+                  const std::set<std::string> & site_boxes)
 {
   r.only(s, {"description", "start", "arm_pose", "goals", "timeout_s", "route", "obstacles", "movers"});
   Scenario out;
@@ -156,7 +167,7 @@ Scenario scenario(const Reader & r, const std::string & name, const std::string 
   if (const YAML::Node obstacles = s["obstacles"]) {
     if (!obstacles.IsSequence()) r.fail("obstacles", "must be a list");
     for (size_t i = 0; i < obstacles.size(); ++i) {
-      out.obstacles.push_back(obstacle(r.in("obstacles[" + std::to_string(i) + "]"), obstacles[i]));
+      out.obstacles.push_back(obstacle(r.in("obstacles[" + std::to_string(i) + "]"), obstacles[i], site_boxes));
       if (!names.insert(out.obstacles.back().box.name).second) r.fail("obstacles", "name " + out.obstacles.back().box.name + " twice");
     }
   }
@@ -185,11 +196,15 @@ ScenarioCatalog::ScenarioCatalog(const std::string & path) : path_(path)
   if (r.number(root, "format") != 1.0) r.fail("format", "must be 1 (this version reads format 1)");
   const std::string site = r.text(root, "site");
   if (!fs::is_directory(fs::path(data_dir()) / "sites" / site)) r.fail("site", site + " has no directory in " + data_dir() + "/sites");
+  std::set<std::string> site_boxes;
+  for (const auto & box : load_site_boxes(site)) site_boxes.insert(box.name);
   const YAML::Node scenarios = r.at(root, "scenarios");
   if (!scenarios.IsMap()) r.fail("scenarios", "must map names to scenarios");
+  std::set<std::string> names;
   for (const auto & item : scenarios) {
     const std::string name = item.first.as<std::string>();
-    scenarios_.push_back(scenario(r.in(name), name, site, item.second));
+    if (!names.insert(name).second) r.fail(name, "twice");
+    scenarios_.push_back(scenario(r.in(name), name, site, item.second, site_boxes));
   }
 }
 

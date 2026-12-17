@@ -1,5 +1,6 @@
 #include "site_testbed/model_builder.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -215,7 +216,8 @@ mjModel * build_model(const RobotProfile & profile, const std::string & site_mjc
   return m.release();
 }
 
-std::string model_xml(RobotProfile profile, const std::string & site_mjcf, const ScenarioSetup & scenario, bool wheels)
+std::string model_xml(RobotProfile profile, const std::string & site_mjcf, const ScenarioSetup & scenario, bool wheels,
+                      const std::optional<StartState> & start)
 {
   SpecPtr site = compose(profile, site_mjcf, scenario, wheels);
   std::unique_ptr<mjModel, void (*)(mjModel *)> m(mj_compile(site.get(), nullptr), mj_deleteModel);
@@ -223,6 +225,49 @@ std::string model_xml(RobotProfile profile, const std::string & site_mjcf, const
   apply_profile(m.get(), profile);
   resolve_arm_gains(m.get(), profile);  // as the plant does at reset
   if (!mj_copyBack(site.get(), m.get())) throw std::runtime_error(std::string("model_xml: ") + mjs_getError(site.get()));
+  if (start) {  // the keyframe "start": the configuration the plant's reset gives (Plant::reset)
+    std::vector<mjtNum> qpos(m->qpos0, m->qpos0 + m->nq);
+    const auto adr = [&](const std::string & joint) {
+      const int j = mj_name2id(m.get(), mjOBJ_JOINT, joint.c_str());
+      if (j < 0) throw std::runtime_error("model_xml: the model has no joint " + joint);
+      return m->jnt_qposadr[j];
+    };
+    if (wheels) {  // standing on the ground: base_footprint at z = 0
+      mjtNum * q = qpos.data() + adr("base_free");
+      q[0] = start->base.x;
+      q[1] = start->base.y;
+      q[2] = 0.0;
+      q[3] = std::cos(start->base.yaw / 2.0);
+      q[4] = q[5] = 0.0;
+      q[6] = std::sin(start->base.yaw / 2.0);
+    } else {
+      qpos[adr("base_x")] = start->base.x;
+      qpos[adr("base_y")] = start->base.y;
+      qpos[adr("base_yaw")] = start->base.yaw;
+    }
+    for (int i = 0; i < 6; ++i) {
+      const int j = mj_name2id(m.get(), mjOBJ_JOINT, profile.arm_joints[i].c_str());
+      if (j < 0) throw std::runtime_error("model_xml: the model has no joint " + profile.arm_joints[i]);
+      qpos[m->jnt_qposadr[j]] = std::clamp(start->q(i), m->jnt_range[2 * j], m->jnt_range[2 * j + 1]);
+    }
+    mjsKey * key = mjs_addKey(site.get());
+    mjs_setName(key->element, "start");
+    mjs_setDouble(key->qpos, qpos.data(), m->nq);
+    // the mocap bodies (workers, reserved boxes) where the model places them
+    std::vector<mjtNum> mpos(3 * m->nmocap), mquat(4 * m->nmocap);
+    for (int b = 0; b < m->nbody; ++b)
+      if (m->body_mocapid[b] >= 0) {
+        std::copy(m->body_pos + 3 * b, m->body_pos + 3 * b + 3, mpos.begin() + 3 * m->body_mocapid[b]);
+        std::copy(m->body_quat + 4 * b, m->body_quat + 4 * b + 4, mquat.begin() + 4 * m->body_mocapid[b]);
+      }
+    if (m->nmocap > 0) {
+      mjs_setDouble(key->mpos, mpos.data(), 3 * m->nmocap);
+      mjs_setDouble(key->mquat, mquat.data(), 4 * m->nmocap);
+    }
+    // a new element: MuJoCo writes a spec only as compiled (the profile's values are in the spec already)
+    m.reset(mj_compile(site.get(), nullptr));
+    if (!m) throw std::runtime_error(std::string("model_xml: ") + mjs_getError(site.get()));
+  }
   char error[1000] = "";
   std::string xml(1 << 20, '\0');
   int result = mj_saveXMLString(site.get(), xml.data(), static_cast<int>(xml.size()), error, sizeof(error));

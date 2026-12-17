@@ -319,3 +319,47 @@ TEST(Replay, TheOpenYardExampleEndsNearTheGoal)
   EXPECT_LT(std::hypot(end.at(0).get<double>() - 3.0, end.at(1).get<double>() + 8.5), 1.0);  // the goal (3.0, -8.5)
   EXPECT_EQ(out.at("contacts").get<long>(), 0);
 }
+
+TEST(Replay, RejectsNonIncreasingPointTimes)
+{
+  const auto p = profile();
+  json in = input(p);
+  in["arm_streams"][0]["points"][1]["t"] = -0.5;  // before the first point
+  const std::string error = replay_error(in, p);
+  EXPECT_NE(error.find("arm_streams[0].points[1]"), std::string::npos) << error;
+}
+
+TEST(Replay, RejectsUnknownNestedEntries)
+{
+  const auto p = profile();
+  json in = input(p);
+  in["arm_streams"][0]["strat"] = 0.05;  // a misspelled "start" must not start the stream on receipt
+  EXPECT_NE(replay_error(in, p).find("strat"), std::string::npos);
+  in = input(p);
+  in["start"]["yaw"] = 0.3;
+  EXPECT_NE(replay_error(in, p).find("yaw"), std::string::npos);
+  in = input(p);
+  in["arm_streams"][0]["points"][0]["a"] = std::vector<double>(6, 0.0);
+  EXPECT_NE(replay_error(in, p).find("points[0]"), std::string::npos);
+}
+
+TEST(Replay, NamesAMistypedOverride)
+{
+  const auto p = profile();
+  json in = input(p);
+  in["params"] = {{"arm_command_delay_s", "soon"}};
+  EXPECT_NE(replay_error(in, p).find("arm_command_delay_s"), std::string::npos);
+  in["params"] = {{"gravity_ff", 1}};
+  EXPECT_NE(replay_error(in, p).find("gravity_ff"), std::string::npos);
+}
+
+TEST(Replay, TakesAnyUnsignedSeed)
+{
+  const auto p = profile();
+  json in = input(p);
+  in["duration_s"] = 0.1;
+  in["seed"] = std::numeric_limits<uint64_t>::max();
+  EXPECT_EQ(replay_error(in, p), "");
+  in["seed"] = -1;
+  EXPECT_NE(replay_error(in, p).find("seed"), std::string::npos);
+}

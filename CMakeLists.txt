@@ -125,7 +125,7 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
            ${CMAKE_CURRENT_BINARY_DIR}/drive_open_yard.out.json)
   add_test(NAME example_export_model COMMAND testbed_export_model showcase_nav ${CMAKE_CURRENT_BINARY_DIR}/showcase_nav.xml)
   add_test(NAME tool_rejects_an_unknown_scenario COMMAND testbed_export_model no_such_scenario ${CMAKE_CURRENT_BINARY_DIR}/x.xml)
-  set_tests_properties(tool_rejects_an_unknown_scenario PROPERTIES WILL_FAIL TRUE)
+  set_tests_properties(tool_rejects_an_unknown_scenario PROPERTIES PASS_REGULAR_EXPRESSION "no scenario no_such_scenario")
   # The Python generators and the committed generated files (needs pytest, PyYAML and NumPy).
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)
