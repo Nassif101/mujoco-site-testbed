@@ -26,6 +26,10 @@ inline Eigen::Vector3d reserved_park(int i) { return {1000.0 + 10.0 * i, 1000.0,
 // wheels, the elliptic cone with the profile's impratio, the wheel motors' kv); else the planar model.
 mjModel * build_model(const RobotProfile & profile, const std::string & site_mjcf, const ScenarioSetup & scenario,
                       bool wheels = false);
+// The same model as MJCF, with the profile's gains (resolved by the gain rule), passive terms, drives and contact
+// settings written in, for MuJoCo's own tools (simulate). Throws std::runtime_error with MuJoCo's message.
+std::string model_xml(RobotProfile profile, const std::string & site_mjcf, const ScenarioSetup & scenario,
+                      bool wheels = false);
 
 // Under the profile's gain rule: kp = I w^2, kd = 2 zeta I w per arm joint, I the joint-space inertia's diagonal
 // (armature included) with the arm at the rule's pose, w = 2 pi bandwidth; written into `profile` and the model's

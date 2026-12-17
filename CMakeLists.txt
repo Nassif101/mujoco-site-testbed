@@ -31,7 +31,7 @@ file(RELATIVE_PATH lib_to_data ${CMAKE_INSTALL_FULL_LIBDIR} ${CMAKE_INSTALL_FULL
 # The test bed: robot profile, plant, frames and run log.
 add_library(site_testbed SHARED
   src/paths.cpp src/frames.cpp src/run_log.cpp src/pacer.cpp src/movers.cpp src/base_drive.cpp src/arm_servo.cpp
-  src/robot_profile.cpp src/model_builder.cpp src/lidar.cpp src/plant.cpp src/replay.cpp)
+  src/robot_profile.cpp src/model_builder.cpp src/lidar.cpp src/plant.cpp src/replay.cpp src/scenario.cpp)
 target_include_directories(site_testbed PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(site_testbed
@@ -43,9 +43,9 @@ set_source_files_properties(src/paths.cpp PROPERTIES COMPILE_DEFINITIONS
 set_target_properties(site_testbed PROPERTIES INSTALL_RPATH "$ORIGIN")  # MuJoCo's library beside it
 add_dependencies(site_testbed mid360_scan_pattern)
 
-# Tools: open-loop replay.
+# Tools: open-loop replay, a scenario's model as MJCF.
 file(RELATIVE_PATH bin_to_lib ${CMAKE_INSTALL_FULL_BINDIR} ${CMAKE_INSTALL_FULL_LIBDIR})
-foreach(tool testbed_replay)
+foreach(tool testbed_replay testbed_export_model)
   add_executable(${tool} tools/${tool}.cpp)
   target_link_libraries(${tool} PRIVATE site_testbed)
   target_compile_options(${tool} PRIVATE -Wall -Wextra -Wpedantic)
@@ -58,6 +58,7 @@ install(TARGETS site_testbed EXPORT site_testbed_targets
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY data/ DESTINATION ${SITE_TESTBED_SHARE})
+install(DIRECTORY examples/ DESTINATION ${SITE_TESTBED_SHARE}/examples)
 install(FILES ${MID360_PATTERN_FILE} ${SITE_TESTBED_PATTERN_LICENSE} DESTINATION ${SITE_TESTBED_SHARE}/lidar)
 if(SITE_TESTBED_INSTALL_MUJOCO)
   get_target_property(mujoco_library mujoco::mujoco IMPORTED_LOCATION)
@@ -102,7 +103,7 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
   set(site_dir ${CMAKE_CURRENT_SOURCE_DIR}/data/sites/construction_site_v2)
   file(SHA256 ${site_dir}/boxes.yaml boxes_sha256)
   foreach(name paths frames movers base_drive robot_profile arm_servo plant_ideal plant_realistic plant_wheels lidar
-               site_model site replay reference)
+               site_model site replay reference scenario)
     add_executable(test_${name} test/test_${name}.cpp)
     # mid360: the lidar tests read the scan pattern's directions for their expected ranges
     target_link_libraries(test_${name} PRIVATE site_testbed mid360 GTest::gtest_main yaml-cpp::yaml-cpp)
@@ -112,9 +113,16 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
       SITE_MODEL="${site_dir}/site.xml" BOXES_YAML="${site_dir}/boxes.yaml" BOXES_SHA256="${boxes_sha256}"
       BUILD_PATTERN="${MID360_PATTERN_FILE}" REFERENCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data/reference"
       INSTALL_LIBDIR="${CMAKE_INSTALL_LIBDIR}" INSTALL_DATADIR="${CMAKE_INSTALL_DATADIR}"
-      TWO_BOXES_SITE="${CMAKE_CURRENT_SOURCE_DIR}/test/data/two_boxes.site.xml")
+      TWO_BOXES_SITE="${CMAKE_CURRENT_SOURCE_DIR}/test/data/two_boxes.site.xml"
+      EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
     gtest_discover_tests(test_${name} DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 300)
   endforeach()
+  # The tools on the example and a scenario
+  add_test(NAME example_drive_open_yard COMMAND testbed_replay ${CMAKE_CURRENT_SOURCE_DIR}/examples/drive_open_yard.json
+           ${CMAKE_CURRENT_BINARY_DIR}/drive_open_yard.out.json)
+  add_test(NAME example_export_model COMMAND testbed_export_model showcase_nav ${CMAKE_CURRENT_BINARY_DIR}/showcase_nav.xml)
+  add_test(NAME tool_rejects_an_unknown_scenario COMMAND testbed_export_model no_such_scenario ${CMAKE_CURRENT_BINARY_DIR}/x.xml)
+  set_tests_properties(tool_rejects_an_unknown_scenario PROPERTIES WILL_FAIL TRUE)
   # The Python generators and the committed generated files (needs pytest, PyYAML and NumPy).
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)

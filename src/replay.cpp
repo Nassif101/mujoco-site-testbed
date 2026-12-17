@@ -1,6 +1,8 @@
 #include "site_testbed/replay.hpp"
 
 #include <algorithm>
+#include <array>
+#include <optional>
 #include <cmath>
 #include <map>
 #include <stdexcept>
@@ -8,6 +10,7 @@
 #include "site_testbed/model_builder.hpp"
 #include "site_testbed/paths.hpp"
 #include "site_testbed/plant.hpp"
+#include "site_testbed/scenario.hpp"
 
 namespace site_testbed
 {
@@ -130,37 +133,129 @@ void apply_overrides(RobotProfile & profile, const json & params)
     bad("base_skid: shares non-negative, factors finite and positive");
 }
 
+namespace
+{
+// The input's entries, checked; every error names the entry.
+[[noreturn]] void bad_entry(const std::string & where, const std::string & what)
+{
+  throw std::invalid_argument("replay: " + where + ": " + what);
+}
+
+double finite(const json & j, const std::string & where)
+{
+  if (!j.is_number()) bad_entry(where, "must be a number");
+  const double v = j.get<double>();
+  if (!std::isfinite(v)) bad_entry(where, "must be finite");
+  return v;
+}
+
+std::vector<double> finite_list(const json & j, size_t n, const std::string & where)
+{
+  if (!j.is_array() || j.size() != n) bad_entry(where, "must list " + std::to_string(n) + " numbers");
+  std::vector<double> out;
+  for (size_t i = 0; i < n; ++i) out.push_back(finite(j[i], where));
+  return out;
+}
+
+Vec6 finite_vec6(const json & j, const std::string & where)
+{
+  const auto v = finite_list(j, 6, where);
+  return Eigen::Map<const Vec6>(v.data());
+}
+
+const json & entry(const json & j, const std::string & key, const std::string & where)
+{
+  if (!j.is_object() || !j.contains(key)) bad_entry(where, "needs " + key);
+  return j.at(key);
+}
+}  // namespace
+
 json replay(const json & input, RobotProfile profile, const std::string & site_mjcf)
 {
+  if (!input.is_object()) throw std::invalid_argument("replay: the input must be a JSON object");
+  for (const auto & [key, value] : input.items())
+    if (key != "start" && key != "duration_s" && key != "sample_period_s" && key != "base_commands" &&
+        key != "arm_streams" && key != "params" && key != "world" && key != "seed" && key != "scenario")
+      bad_entry(key, "is not a known entry");
   if (input.contains("params")) apply_overrides(profile, input.at("params"));
-  const auto & start = input.at("start");
-  const Pose2 base{start.at("base").at(0).get<double>(), start.at("base").at(1).get<double>(), start.at("base").at(2).get<double>()};
-  const double duration = input.at("duration_s").get<double>();
-  const double period = input.value("sample_period_s", 0.02);
+
+  // the world: a scenario of the catalog (its site, obstacles and movers, and by default its start), or a site alone
+  ScenarioSetup setup;
+  std::string model = site_mjcf;
+  std::optional<Scenario> scenario;
+  if (input.contains("scenario")) {
+    if (!input.at("scenario").is_string()) bad_entry("scenario", "must be a scenario's name");
+    if (input.contains("world")) bad_entry("world", "a scenario brings its own site");
+    try {
+      scenario = ScenarioCatalog().get(input.at("scenario").get<std::string>());
+    } catch (const std::runtime_error & e) {
+      bad_entry("scenario", e.what());
+    }
+    setup = to_setup(*scenario);
+    model = site_model_path(scenario->site);
+  } else {
+    // "world": "site" (the given site, default) or "ground" (the ground alone: calibration replays)
+    const json world = input.value("world", json("site"));
+    if (world == "ground") model = data_dir() + "/sites/ground.xml";
+    else if (world != "site") bad_entry("world", "must be site or ground, not " + world.dump());
+  }
+  Pose2 base;
+  Vec6 q0;
+  if (input.contains("start")) {
+    const json & start = input.at("start");
+    const auto b = finite_list(entry(start, "base", "start"), 3, "start.base");
+    base = {b[0], b[1], b[2]};
+    q0 = finite_vec6(entry(start, "q", "start"), "start.q");
+  } else if (scenario) {
+    base = scenario->start;
+    q0 = start_joints(*scenario, profile);
+  } else {
+    bad_entry("start", "is needed without a scenario");
+  }
+  const double duration = finite(entry(input, "duration_s", "input"), "duration_s");
+  if (!(duration > 0.0)) bad_entry("duration_s", "must be positive");
+  const double period = input.contains("sample_period_s") ? finite(input.at("sample_period_s"), "sample_period_s") : 0.02;
   const long every = std::lround(period / kPhysicsStepS);
   if (every < 1 || std::abs(every * kPhysicsStepS - period) > 1e-9)
     throw std::invalid_argument("replay: sample_period_s must be a multiple of 2 ms");
 
+  // the base commands: [t, v, omega] at strictly increasing times
+  std::vector<std::array<double, 3>> commands;
+  const json & base_commands = input.value("base_commands", json::array());
+  if (!base_commands.is_array()) bad_entry("base_commands", "must be a list");
+  for (size_t i = 0; i < base_commands.size(); ++i) {
+    const std::string where = "base_commands[" + std::to_string(i) + "]";
+    const auto c = finite_list(base_commands[i], 3, where);
+    if (!commands.empty() && !(c[0] > commands.back()[0])) bad_entry(where, "its time must come after the one before");
+    commands.push_back({c[0], c[1], c[2]});
+  }
+
   // the recorded arm streams, by receipt time; one without "start" (an unstamped trajectory) starts on receipt, after the
   // arm's delay, as the closed loop's do
   std::vector<std::pair<double, ArmReference>> streams;
-  for (const auto & s : input.value("arm_streams", json::array())) {
+  const json & arm_streams = input.value("arm_streams", json::array());
+  if (!arm_streams.is_array()) bad_entry("arm_streams", "must be a list");
+  for (size_t i = 0; i < arm_streams.size(); ++i) {
+    const std::string where = "arm_streams[" + std::to_string(i) + "]";
+    const json & s = arm_streams[i];
     ArmReference r;
-    const double receipt = s.at("t").get<double>();
-    r.start_time = s.contains("start") && !s.at("start").is_null() ? s.at("start").get<double>() : receipt;  // the JTC samples on receipt
-    for (const auto & p : s.at("points")) r.points.push_back({p.at("t").get<double>(), vec6(p.at("q")), vec6(p.at("v"))});
+    const double receipt = finite(entry(s, "t", where), where + ".t");
+    r.start_time = s.contains("start") && !s.at("start").is_null() ? finite(s.at("start"), where + ".start") : receipt;
+    const json & points = entry(s, "points", where);
+    if (!points.is_array()) bad_entry(where + ".points", "must be a list");
+    for (size_t k = 0; k < points.size(); ++k) {
+      const std::string at = where + ".points[" + std::to_string(k) + "]";
+      r.points.push_back({finite(entry(points[k], "t", at), at + ".t"), finite_vec6(entry(points[k], "q", at), at),
+                          finite_vec6(entry(points[k], "v", at), at)});
+    }
     streams.emplace_back(receipt, std::move(r));
   }
   std::stable_sort(streams.begin(), streams.end(), [](const auto & a, const auto & b) { return a.first < b.first; });
-  const json & commands = input.value("base_commands", json::array());
 
-  // "world": "site" (the given site, default) or "ground" (the ground alone: calibration replays)
-  const std::string world = input.value("world", std::string("site"));
-  std::string model = site_mjcf;
-  if (world == "ground") model = data_dir() + "/sites/ground.xml";
-  else if (world != "site") throw std::invalid_argument("replay: world must be site or ground");
+  const json & seed = input.value("seed", json(1));
+  if (!seed.is_number_integer() || seed.get<long long>() < 0) bad_entry("seed", "must be a whole number from 0");
   Plant plant(profile, model, PlantMode::Realistic);
-  plant.reset({}, base, vec6(start.at("q")), input.value("seed", 1));
+  plant.reset(setup, base, q0, seed.get<uint64_t>());
   json out = {{"t", json::array()},  {"base", json::array()}, {"twist", json::array()},
               {"q", json::array()},  {"qd", json::array()},   {"q_ref", json::array()}};
   auto record = [&](const PlantState & s) {
@@ -178,9 +273,9 @@ json replay(const json & input, RobotProfile profile, const std::string & site_m
   const long steps = std::lround(duration / kPhysicsStepS);
   for (long k = 0; k < steps; ++k) {
     const double t = k * kPhysicsStepS;
-    while (next_command < commands.size() && commands[next_command].at(0).get<double>() <= t + 1e-9) {
-      c.v = commands[next_command].at(1).get<double>();
-      c.omega = commands[next_command].at(2).get<double>();
+    while (next_command < commands.size() && commands[next_command][0] <= t + 1e-9) {
+      c.v = commands[next_command][1];
+      c.omega = commands[next_command][2];
       ++next_command;
       changed = true;
     }
@@ -194,6 +289,11 @@ json replay(const json & input, RobotProfile profile, const std::string & site_m
     plant.step(c, kPhysicsStepS);
     if ((k + 1) % every == 0) record(plant.state());
   }
+  out["contacts"] = plant.substep_contacts();
+  out["movers"] = json::array();
+  for (const auto & m : plant.mover_status())
+    out["movers"].push_back({{"name", m.name}, {"x", m.position.x()}, {"y", m.position.y()}, {"walked_m", m.walked},
+                             {"blocked_s", m.blocked_s}, {"triggered", m.triggered}, {"finished", m.finished}});
   auto & p = out["params"];
   p["base_command_delay_s"] = profile.base_command_delay_s;
   p["arm_command_delay_s"] = profile.arm_command_delay_s;

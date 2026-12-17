@@ -1,0 +1,636 @@
+# The scenario catalog of the construction site. Each scenario: a description, the robot's start pose [x m, y m, yaw rad]
+# in the map frame and its arm pose (a pose of data/robot/payload.json), one or more goals, a timeout, optionally a
+# reference route [[x, y], ...] from the start to the first goal, obstacles added to the site and moving workers.
+# An obstacle is a box: centre x, y; full size_x, size_y, height; its bottom at z (default 0: on the ground); yaw, roll,
+# pitch (rad, R = Rz(yaw) Ry(pitch) Rx(roll)); known: false when it is not on the robot's map (the robot can only
+# learn of it from the lidar). A mover walks from start to end at speed_mps once the robot comes within
+# trigger_distance_m of its path's midpoint, for `crossings` crossings with dwell_s standing between them, and waits
+# while the robot is close (unless the plant is told movers do not yield).
+format: 1
+site: construction_site_v2
+scenarios:
+  v2_open_yard_nav:
+    description: Diagonally across the open delivery yard, about 10 m, with nothing in the way.
+    start: [-6.0, -3.5, -0.523599]
+    arm_pose: carry
+    goals:
+    - [3.0, -8.5, -0.523599]
+    timeout_s: 120
+  v2_door_130_nav:
+    description: Along the spine and the forecourt, through the 1.30 m door A and up corridor C1 to its north end; the carried
+      panel is 1.24 m wide.
+    start: [0.0, 0.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [5.275, 10.4, 1.570796]
+    timeout_s: 150
+  v2_door_105_nav:
+    description: Along the spine and through the 1.05 m door B into the east bay, a door narrower than the carried panel.
+    start: [12.0, 0.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [16.275, 9.5, 1.570796]
+    timeout_s: 150
+  v2_room_r1_nav:
+    description: Through door A and corridor C1, then west through a 1.30 m door into room R1, turning inside the 2.0 m corridor.
+    start: [5.275, -0.5, 1.570796]
+    arm_pose: carry
+    goals:
+    - [0.5, 8.65, 3.141593]
+    timeout_s: 180
+  v2_room_r4_nav:
+    description: Through door A, corridor C1 and east along the hallway, then north through the 1.05 m door into room R4.
+    start: [5.275, -0.5, 1.570796]
+    arm_pose: carry
+    goals:
+    - [7.825, 15.2, 1.570796]
+    timeout_s: 240
+  v2_store_room_nav:
+    description: Through door B and the east bay, then west through a 1.05 m door into store S, a 2.85 m wide dead end, turning
+      on the spot to face the door.
+    start: [12.0, 0.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [13.575, 9.025, 0.0]
+    timeout_s: 300
+  v2_yard_store_nav:
+    description: From the open yard through aisle 1 of the yard store, round the U-turn and into the dead end of aisle 2.
+    start: [-6.0, -8.0, -1.570796]
+    arm_pose: carry
+    goals:
+    - [-5.0, -14.55, 3.141593]
+    timeout_s: 300
+  v2_scaffold_tunnel_nav:
+    description: Along the spine into the scaffold tunnel and its turnaround pocket, under the H1 ledger (1.42 m), which only
+      the carry pose clears.
+    start: [-6.5, 0.0, 1.570796]
+    arm_pose: carry
+    goals:
+    - [-6.5, 17.8, -1.570796]
+    timeout_s: 240
+  v2_chicane_nav:
+    description: Through the laydown yard's chicane (low pallet stacks beside the aisle, tall stacks staggered) from the spine
+      to the yard's north end.
+    start: [-15.25, 0.5, 1.570796]
+    arm_pose: carry
+    goals:
+    - [-18.0, 17.0, 1.570796]
+    timeout_s: 300
+  v2_services_deadend_nav:
+    description: Down the 2.6 m services corridor under the pipe bridge to its dead end, parking facing out.
+    start: [12.0, 0.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [16.3, -16.3, 1.570796]
+    timeout_s: 240
+  v2_goal_near_skip_nav:
+    description: 9.3 m across the delivery yard to a parking goal facing the skip, close to it.
+    start: [-6.0, -8.9, 0.0]
+    arm_pose: carry
+    goals:
+    - [3.3, -8.9, 0.0]
+    timeout_s: 120
+  v2_gate_right_swing_nav:
+    description: 8 m across the delivery yard through a 1.05 m gate, narrower than the carried panel, with an unmapped shelf
+      along the left of the approach.
+    start: [-6.0, -8.9, 0.0]
+    arm_pose: carry
+    goals:
+    - [2.0, -8.9, 0.0]
+    timeout_s: 120
+    obstacles:
+    - {name: gate_post_left, x: -1.0, y: -8.275, size_x: 0.2, size_y: 0.2, height: 2.0}
+    - {name: gate_post_right, x: -1.0, y: -9.525, size_x: 0.2, size_y: 0.2, height: 2.0}
+    - {name: approach_shelf, x: -2.35, y: -8.08, size_x: 2.1, size_y: 1.0, height: 1.45, z: 0.75, known: false}
+  v2_worker_crossing_nav:
+    description: 8 m along the spine while a worker crosses the route on walkway W1 at 0.8 m/s.
+    start: [-17.25, 0.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [-9.25, 0.0, 0.0]
+    timeout_s: 90
+    movers:
+    - name: crossing_worker
+      start: [-12.25, 3.0]
+      end: [-12.25, -3.0]
+      size_x: 0.5
+      size_y: 0.5
+      height: 1.8
+      speed_mps: 0.8
+      trigger_distance_m: 2.5
+      crossings: 1
+  v2_worker_late_crossing_nav:
+    description: 8 m along the spine while a slower worker crosses on walkway W2 just as the robot arrives.
+    start: [1.25, 0.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [9.25, 0.0, 0.0]
+    timeout_s: 90
+    movers:
+    - name: late_worker
+      start: [5.275, 3.0]
+      end: [5.275, -3.0]
+      size_x: 0.5
+      size_y: 0.5
+      height: 1.8
+      speed_mps: 0.5
+      trigger_distance_m: 2.0
+      crossings: 1
+  v2_worker_stops_in_lane_nav:
+    description: 8 m along the spine while a worker steps from walkway W1 onto the route ahead of the robot and stays there.
+    start: [-17.25, 0.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [-9.25, 0.0, 0.0]
+    timeout_s: 120
+    movers:
+    - name: stopping_worker
+      start: [-12.25, 3.0]
+      end: [-12.25, 0.0]
+      size_x: 0.5
+      size_y: 0.5
+      height: 1.8
+      speed_mps: 0.8
+      trigger_distance_m: 4.3
+      crossings: 1
+  v2_worker_cuts_in_nav:
+    description: 8 m along the spine while a worker steps from walkway W1 across the route close ahead of the robot; a stress
+      test with movers that do not yield.
+    start: [-17.25, 0.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [-9.25, 0.0, 0.0]
+    timeout_s: 90
+    movers:
+    - name: cutting_worker
+      start: [-12.25, 1.1]
+      end: [-12.25, -3.0]
+      size_x: 0.5
+      size_y: 0.5
+      height: 1.8
+      speed_mps: 1.0
+      trigger_distance_m: 1.3
+      crossings: 1
+  v2_worker_walks_in_nav:
+    description: 8 m along the spine while a worker on walkway W1 sets off when the robot is 1.1 m from the lane and walks
+      into its path; a stress test with movers that do not yield.
+    start: [-17.25, 0.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [-9.25, 0.0, 0.0]
+    timeout_s: 90
+    movers:
+    - name: walking_in_worker
+      start: [-12.25, 1.0]
+      end: [-12.25, -3.0]
+      size_x: 0.5
+      size_y: 0.5
+      height: 1.8
+      speed_mps: 1.0
+      trigger_distance_m: 1.1
+      crossings: 1
+  v2_worker_hallway_leaves_nav:
+    description: Room R4's route while a worker walks west along hallway H, stands between the C1 junction and R4's door as
+      the robot arrives, then walks back east.
+    start: [5.275, -0.5, 1.570796]
+    arm_pose: carry
+    goals:
+    - [7.825, 15.2, 1.570796]
+    timeout_s: 480
+    movers:
+    - name: hallway_worker
+      start: [11.0, 12.65]
+      end: [7.0, 12.65]
+      size_x: 0.5
+      size_y: 0.5
+      height: 1.8
+      speed_mps: 0.8
+      trigger_distance_m: 4.0
+      crossings: 2
+      dwell_s: 8.0
+  v2_worker_hallway_stays_nav:
+    description: Room R4's route while a worker walks west along hallway H and stays between the C1 junction and R4's door.
+    start: [5.275, -0.5, 1.570796]
+    arm_pose: carry
+    goals:
+    - [7.825, 15.2, 1.570796]
+    timeout_s: 480
+    movers:
+    - name: hallway_worker
+      start: [11.0, 12.65]
+      end: [7.0, 12.65]
+      size_x: 0.5
+      size_y: 0.5
+      height: 1.8
+      speed_mps: 0.8
+      trigger_distance_m: 6.0
+      crossings: 1
+  v2_worker_hallway_detour_nav:
+    description: 'Room R4''s route while a worker walks west along hallway H and stays at the C1 junction: the short way is
+      blocked, a long one (spine, door B, east bay) is open.'
+    start: [5.275, -0.5, 1.570796]
+    arm_pose: carry
+    goals:
+    - [7.825, 15.2, 1.570796]
+    timeout_s: 480
+    movers:
+    - name: hallway_worker
+      start: [11.0, 12.65]
+      end: [6.2, 12.65]
+      size_x: 0.5
+      size_y: 0.5
+      height: 1.8
+      speed_mps: 0.8
+      trigger_distance_m: 6.0
+      crossings: 1
+  v2_spine_nav:
+    description: The 35 m spine route from the gate.
+    start: [-21.0, 0.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [14.0, 0.0, 0.0]
+    timeout_s: 240
+  v2_door_then_beam_nav:
+    description: Across the delivery yard through a walled 1.05 m gate with an unmapped 1.23 m beam 1.3 m behind it.
+    start: [-6.0, -8.9, 0.0]
+    arm_pose: carry
+    goals:
+    - [3.0, -8.9, 0.0]
+    timeout_s: 150
+    obstacles:
+    - {name: gate_post_left, x: -1.0, y: -8.275, size_x: 0.2, size_y: 0.2, height: 2.0}
+    - {name: gate_post_right, x: -1.0, y: -9.525, size_x: 0.2, size_y: 0.2, height: 2.0}
+    - {name: gate_wall_north, x: -1.0, y: -6.78125, size_x: 0.2, size_y: 2.7875, height: 2.0}
+    - {name: gate_wall_north_2, x: -1.0, y: -3.99375, size_x: 0.2, size_y: 2.7875, height: 2.0}
+    - {name: gate_wall_south, x: -1.0, y: -10.2125, size_x: 0.2, size_y: 1.175, height: 2.0}
+    - {name: low_beam, x: 0.3, y: -8.3, size_x: 0.2, size_y: 5.0, height: 0.2, z: 1.23, known: false}
+    - {name: low_beam_2, x: 0.3, y: -4.2, size_x: 0.2, size_y: 3.2, height: 0.2, z: 1.23, known: false}
+  v2_low_beam_130_nav:
+    description: Across the open delivery yard under an unmapped 1.30 m beam, 3 m wide.
+    start: [-5.0, -5.5, 0.0]
+    arm_pose: carry
+    goals:
+    - [4.0, -5.5, 0.0]
+    timeout_s: 120
+    obstacles:
+    - {name: low_beam, x: 0.0, y: -5.5, size_x: 0.2, size_y: 3.0, height: 0.2, z: 1.3, known: false}
+  v2_unknown_pallet_nav:
+    description: Across the open delivery yard with an unmapped pallet (1.2 x 0.8 x 1.0 m) standing on the straight route.
+    start: [-5.0, -5.5, 0.0]
+    arm_pose: carry
+    goals:
+    - [4.0, -5.5, 0.0]
+    timeout_s: 120
+    obstacles:
+    - {name: pallet, x: 0.0, y: -5.5, size_x: 1.2, size_y: 0.8, height: 1.0, known: false}
+  v2_low_beam_123_nav:
+    description: Across the open delivery yard under an unmapped 1.23 m beam, 3 m wide, below the carried panel's top.
+    start: [-5.0, -5.5, 0.0]
+    arm_pose: carry
+    goals:
+    - [4.0, -5.5, 0.0]
+    timeout_s: 120
+    obstacles:
+    - {name: low_beam, x: 0.0, y: -5.5, size_x: 0.2, size_y: 3.0, height: 0.2, z: 1.23, known: false}
+  e3_beam_straight_1:
+    description: An unmapped 1.25 m beam on a straight 5 m approach across the open delivery yard (one of four heights, 1.25
+      to 1.19 m).
+    start: [-5.0, -5.5, 0.0]
+    arm_pose: carry
+    goals:
+    - [4.0, -5.5, 0.0]
+    timeout_s: 120
+    obstacles:
+    - {name: low_beam, x: 0.0, y: -5.5, size_x: 0.2, size_y: 3.0, height: 0.2, z: 1.25, known: false}
+  e3_beam_straight_2:
+    description: An unmapped 1.23 m beam on a straight 5 m approach across the open delivery yard (one of four heights, 1.25
+      to 1.19 m).
+    start: [-5.0, -5.5, 0.0]
+    arm_pose: carry
+    goals:
+    - [4.0, -5.5, 0.0]
+    timeout_s: 120
+    obstacles:
+    - {name: low_beam, x: 0.0, y: -5.5, size_x: 0.2, size_y: 3.0, height: 0.2, z: 1.23, known: false}
+  e3_beam_straight_3:
+    description: An unmapped 1.21 m beam on a straight 5 m approach across the open delivery yard (one of four heights, 1.25
+      to 1.19 m).
+    start: [-5.0, -5.5, 0.0]
+    arm_pose: carry
+    goals:
+    - [4.0, -5.5, 0.0]
+    timeout_s: 120
+    obstacles:
+    - {name: low_beam, x: 0.0, y: -5.5, size_x: 0.2, size_y: 3.0, height: 0.2, z: 1.21, known: false}
+  e3_beam_straight_4:
+    description: An unmapped 1.19 m beam on a straight 5 m approach across the open delivery yard (one of four heights, 1.25
+      to 1.19 m).
+    start: [-5.0, -5.5, 0.0]
+    arm_pose: carry
+    goals:
+    - [4.0, -5.5, 0.0]
+    timeout_s: 120
+    obstacles:
+    - {name: low_beam, x: 0.0, y: -5.5, size_x: 0.2, size_y: 3.0, height: 0.2, z: 1.19, known: false}
+  e3_beam_turn_1:
+    description: An unmapped 1.25 m beam 0.5 m after a 90-degree left turn in the open delivery yard (one of four heights,
+      1.25 to 1.19 m).
+    start: [-5.0, -8.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [-1.5, -3.5, 1.570796]
+    timeout_s: 120
+    route:
+    - [-5.0, -8.0]
+    - [-2.5, -8.0]
+    - [-2.2412, -7.9659]
+    - [-2.0, -7.866]
+    - [-1.7929, -7.7071]
+    - [-1.634, -7.5]
+    - [-1.5341, -7.2588]
+    - [-1.5, -7.0]
+    - [-1.5, -3.5]
+    obstacles:
+    - {name: low_beam, x: -1.5, y: -6.5, size_x: 3.0, size_y: 0.2, height: 0.2, z: 1.25, known: false}
+  e3_beam_turn_2:
+    description: An unmapped 1.23 m beam 0.5 m after a 90-degree left turn in the open delivery yard (one of four heights,
+      1.25 to 1.19 m).
+    start: [-5.0, -8.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [-1.5, -3.5, 1.570796]
+    timeout_s: 120
+    route:
+    - [-5.0, -8.0]
+    - [-2.5, -8.0]
+    - [-2.2412, -7.9659]
+    - [-2.0, -7.866]
+    - [-1.7929, -7.7071]
+    - [-1.634, -7.5]
+    - [-1.5341, -7.2588]
+    - [-1.5, -7.0]
+    - [-1.5, -3.5]
+    obstacles:
+    - {name: low_beam, x: -1.5, y: -6.5, size_x: 3.0, size_y: 0.2, height: 0.2, z: 1.23, known: false}
+  e3_beam_turn_3:
+    description: An unmapped 1.21 m beam 0.5 m after a 90-degree left turn in the open delivery yard (one of four heights,
+      1.25 to 1.19 m).
+    start: [-5.0, -8.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [-1.5, -3.5, 1.570796]
+    timeout_s: 120
+    route:
+    - [-5.0, -8.0]
+    - [-2.5, -8.0]
+    - [-2.2412, -7.9659]
+    - [-2.0, -7.866]
+    - [-1.7929, -7.7071]
+    - [-1.634, -7.5]
+    - [-1.5341, -7.2588]
+    - [-1.5, -7.0]
+    - [-1.5, -3.5]
+    obstacles:
+    - {name: low_beam, x: -1.5, y: -6.5, size_x: 3.0, size_y: 0.2, height: 0.2, z: 1.21, known: false}
+  e3_beam_turn_4:
+    description: An unmapped 1.19 m beam 0.5 m after a 90-degree left turn in the open delivery yard (one of four heights,
+      1.25 to 1.19 m).
+    start: [-5.0, -8.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [-1.5, -3.5, 1.570796]
+    timeout_s: 120
+    route:
+    - [-5.0, -8.0]
+    - [-2.5, -8.0]
+    - [-2.2412, -7.9659]
+    - [-2.0, -7.866]
+    - [-1.7929, -7.7071]
+    - [-1.634, -7.5]
+    - [-1.5341, -7.2588]
+    - [-1.5, -7.0]
+    - [-1.5, -3.5]
+    obstacles:
+    - {name: low_beam, x: -1.5, y: -6.5, size_x: 3.0, size_y: 0.2, height: 0.2, z: 1.19, known: false}
+  e3_gap_straight_1:
+    description: A 0.60 m gap between two braces raised above the base, on a straight 5 m approach across the open delivery
+      yard (one of four widths, 0.60 to 0.42 m).
+    start: [-5.0, -5.5, 0.0]
+    arm_pose: carry
+    goals:
+    - [4.0, -5.5, 0.0]
+    timeout_s: 120
+    obstacles:
+    - {name: brace_left, x: 0.0, y: -4.7, size_x: 0.4, size_y: 1.0, height: 1.45, z: 0.75}
+    - {name: brace_right, x: 0.0, y: -6.3, size_x: 0.4, size_y: 1.0, height: 1.45, z: 0.75}
+  e3_gap_straight_2:
+    description: A 0.54 m gap between two braces raised above the base, on a straight 5 m approach across the open delivery
+      yard (one of four widths, 0.60 to 0.42 m).
+    start: [-5.0, -5.5, 0.0]
+    arm_pose: carry
+    goals:
+    - [4.0, -5.5, 0.0]
+    timeout_s: 120
+    obstacles:
+    - {name: brace_left, x: 0.0, y: -4.73, size_x: 0.4, size_y: 1.0, height: 1.45, z: 0.75}
+    - {name: brace_right, x: 0.0, y: -6.27, size_x: 0.4, size_y: 1.0, height: 1.45, z: 0.75}
+  e3_gap_straight_3:
+    description: A 0.48 m gap between two braces raised above the base, on a straight 5 m approach across the open delivery
+      yard (one of four widths, 0.60 to 0.42 m).
+    start: [-5.0, -5.5, 0.0]
+    arm_pose: carry
+    goals:
+    - [4.0, -5.5, 0.0]
+    timeout_s: 120
+    obstacles:
+    - {name: brace_left, x: 0.0, y: -4.76, size_x: 0.4, size_y: 1.0, height: 1.45, z: 0.75}
+    - {name: brace_right, x: 0.0, y: -6.24, size_x: 0.4, size_y: 1.0, height: 1.45, z: 0.75}
+  e3_gap_straight_4:
+    description: A 0.42 m gap between two braces raised above the base, on a straight 5 m approach across the open delivery
+      yard (one of four widths, 0.60 to 0.42 m).
+    start: [-5.0, -5.5, 0.0]
+    arm_pose: carry
+    goals:
+    - [4.0, -5.5, 0.0]
+    timeout_s: 120
+    obstacles:
+    - {name: brace_left, x: 0.0, y: -4.79, size_x: 0.4, size_y: 1.0, height: 1.45, z: 0.75}
+    - {name: brace_right, x: 0.0, y: -6.21, size_x: 0.4, size_y: 1.0, height: 1.45, z: 0.75}
+  e3_gap_turn_1:
+    description: A 0.60 m gap between two braces raised above the base, 0.5 m after a 90-degree left turn in the open delivery
+      yard (one of four widths, 0.60 to 0.42 m).
+    start: [-5.0, -8.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [-1.5, -3.5, 1.570796]
+    timeout_s: 120
+    route:
+    - [-5.0, -8.0]
+    - [-2.5, -8.0]
+    - [-2.2412, -7.9659]
+    - [-2.0, -7.866]
+    - [-1.7929, -7.7071]
+    - [-1.634, -7.5]
+    - [-1.5341, -7.2588]
+    - [-1.5, -7.0]
+    - [-1.5, -3.5]
+    obstacles:
+    - {name: brace_left, x: -2.3, y: -6.5, size_x: 1.0, size_y: 0.4, height: 1.45, z: 0.75}
+    - {name: brace_right, x: -0.7, y: -6.5, size_x: 1.0, size_y: 0.4, height: 1.45, z: 0.75}
+  e3_gap_turn_2:
+    description: A 0.54 m gap between two braces raised above the base, 0.5 m after a 90-degree left turn in the open delivery
+      yard (one of four widths, 0.60 to 0.42 m).
+    start: [-5.0, -8.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [-1.5, -3.5, 1.570796]
+    timeout_s: 120
+    route:
+    - [-5.0, -8.0]
+    - [-2.5, -8.0]
+    - [-2.2412, -7.9659]
+    - [-2.0, -7.866]
+    - [-1.7929, -7.7071]
+    - [-1.634, -7.5]
+    - [-1.5341, -7.2588]
+    - [-1.5, -7.0]
+    - [-1.5, -3.5]
+    obstacles:
+    - {name: brace_left, x: -2.27, y: -6.5, size_x: 1.0, size_y: 0.4, height: 1.45, z: 0.75}
+    - {name: brace_right, x: -0.73, y: -6.5, size_x: 1.0, size_y: 0.4, height: 1.45, z: 0.75}
+  e3_gap_turn_3:
+    description: A 0.48 m gap between two braces raised above the base, 0.5 m after a 90-degree left turn in the open delivery
+      yard (one of four widths, 0.60 to 0.42 m).
+    start: [-5.0, -8.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [-1.5, -3.5, 1.570796]
+    timeout_s: 120
+    route:
+    - [-5.0, -8.0]
+    - [-2.5, -8.0]
+    - [-2.2412, -7.9659]
+    - [-2.0, -7.866]
+    - [-1.7929, -7.7071]
+    - [-1.634, -7.5]
+    - [-1.5341, -7.2588]
+    - [-1.5, -7.0]
+    - [-1.5, -3.5]
+    obstacles:
+    - {name: brace_left, x: -2.24, y: -6.5, size_x: 1.0, size_y: 0.4, height: 1.45, z: 0.75}
+    - {name: brace_right, x: -0.76, y: -6.5, size_x: 1.0, size_y: 0.4, height: 1.45, z: 0.75}
+  e3_gap_turn_4:
+    description: A 0.42 m gap between two braces raised above the base, 0.5 m after a 90-degree left turn in the open delivery
+      yard (one of four widths, 0.60 to 0.42 m).
+    start: [-5.0, -8.0, 0.0]
+    arm_pose: carry
+    goals:
+    - [-1.5, -3.5, 1.570796]
+    timeout_s: 120
+    route:
+    - [-5.0, -8.0]
+    - [-2.5, -8.0]
+    - [-2.2412, -7.9659]
+    - [-2.0, -7.866]
+    - [-1.7929, -7.7071]
+    - [-1.634, -7.5]
+    - [-1.5341, -7.2588]
+    - [-1.5, -7.0]
+    - [-1.5, -3.5]
+    obstacles:
+    - {name: brace_left, x: -2.21, y: -6.5, size_x: 1.0, size_y: 0.4, height: 1.45, z: 0.75}
+    - {name: brace_right, x: -0.79, y: -6.5, size_x: 1.0, size_y: 0.4, height: 1.45, z: 0.75}
+  tilt_beam_nav:
+    description: A beam sloping sideways across a 1.4 m lane in the open yard (underside 0.63 m at the south wall, 0.97 m
+      in the middle, 1.31 m at the north wall), the only way into a fenced bay.
+    start: [-10.0, 1.3, 0.0]
+    arm_pose: carry
+    goals:
+    - [-3.2, 1.3, 0.0]
+    timeout_s: 120
+    route:
+    - [-10.0, 1.3]
+    - [-3.2, 1.3]
+    obstacles:
+    - {name: lane_wall_south, x: -6.0, y: 0.5, size_x: 3.0, size_y: 0.2, height: 1.6}
+    - {name: lane_wall_north, x: -6.0, y: 2.1, size_x: 3.0, size_y: 0.2, height: 1.6}
+    - {name: sloped_beam, x: -6.0, y: 1.3, size_x: 0.2, size_y: 1.78, height: 0.2, z: 0.981, roll: 0.45}
+    - {name: bay_fence_west_south, x: -4.4, y: 0.1, size_x: 0.2, size_y: 0.6, height: 0.5}
+    - {name: bay_fence_west_north, x: -4.4, y: 2.5, size_x: 0.2, size_y: 0.6, height: 0.5}
+    - {name: bay_fence_south, x: -3.2, y: -0.1, size_x: 2.6, size_y: 0.2, height: 0.5}
+    - {name: bay_fence_north, x: -3.2, y: 2.7, size_x: 2.6, size_y: 0.2, height: 0.5}
+    - {name: bay_fence_east, x: -1.8, y: 1.3, size_x: 0.2, size_y: 3.0, height: 0.5}
+  tilt_gap_nav:
+    description: A leaning gap in a 1.4 m lane in the open yard, between a beam sloping sideways (underside 1.31 m at the
+      south wall, 0.97 m in the middle, 0.63 m at the north wall) and a board leaning the same way 0.45 m below it, the only
+      way into a fenced bay.
+    start: [-10.0, -1.7, 0.0]
+    arm_pose: carry
+    goals:
+    - [-3.2, -1.7, 0.0]
+    timeout_s: 120
+    route:
+    - [-10.0, -1.7]
+    - [-3.2, -1.7]
+    obstacles:
+    - {name: lane_wall_south, x: -6.0, y: -2.5, size_x: 3.0, size_y: 0.2, height: 1.6}
+    - {name: lane_wall_north, x: -6.0, y: -0.9, size_x: 3.0, size_y: 0.2, height: 1.6}
+    - {name: sloped_beam, x: -6.0, y: -1.7, size_x: 0.2, size_y: 1.78, height: 0.2, z: 0.981, roll: -0.45}
+    - {name: leaning_board, x: -6.0, y: -2.275, size_x: 0.4, size_y: 0.389, height: 0.05, z: 0.6947, roll: -0.45}
+    - {name: bay_fence_west_south, x: -4.4, y: -2.9, size_x: 0.2, size_y: 0.6, height: 0.5}
+    - {name: bay_fence_west_north, x: -4.4, y: -0.5, size_x: 0.2, size_y: 0.6, height: 0.5}
+    - {name: bay_fence_south, x: -3.2, y: -3.1, size_x: 2.6, size_y: 0.2, height: 0.5}
+    - {name: bay_fence_north, x: -3.2, y: -0.3, size_x: 2.6, size_y: 0.2, height: 0.5}
+    - {name: bay_fence_east, x: -1.8, y: -1.7, size_x: 0.2, size_y: 3.0, height: 0.5}
+  showcase_nav:
+    description: 'A tour: an unmapped pallet on the west spine, the two tilted passages, a 1.23 m low beam and a 0.60 m gap
+      between raised braces in the delivery yard, and a worker crossing the east spine.'
+    start: [-18.5, 1.3, 0.0]
+    arm_pose: carry
+    goals:
+    - [-3.2, 1.3, 0.0]
+    timeout_s: 180
+    obstacles:
+    - {name: tilt_beam_lane_wall_south, x: -6.0, y: 0.5, size_x: 3.0, size_y: 0.2, height: 1.6}
+    - {name: tilt_beam_lane_wall_north, x: -6.0, y: 2.1, size_x: 3.0, size_y: 0.2, height: 1.6}
+    - {name: tilt_beam_sloped_beam, x: -6.0, y: 1.3, size_x: 0.2, size_y: 1.78, height: 0.2, z: 0.981, roll: 0.45}
+    - {name: tilt_beam_bay_fence_west_south, x: -4.4, y: 0.1, size_x: 0.2, size_y: 0.6, height: 0.5}
+    - {name: tilt_beam_bay_fence_west_north, x: -4.4, y: 2.5, size_x: 0.2, size_y: 0.6, height: 0.5}
+    - {name: tilt_beam_bay_fence_south, x: -3.2, y: -0.1, size_x: 2.6, size_y: 0.2, height: 0.5}
+    - {name: tilt_beam_bay_fence_north, x: -3.2, y: 2.7, size_x: 2.6, size_y: 0.2, height: 0.5}
+    - {name: tilt_beam_bay_fence_east, x: -1.8, y: 1.3, size_x: 0.2, size_y: 3.0, height: 0.5}
+    - {name: tilt_gap_lane_wall_south, x: -6.0, y: -2.5, size_x: 3.0, size_y: 0.2, height: 1.6}
+    - {name: tilt_gap_lane_wall_north, x: -6.0, y: -0.9, size_x: 3.0, size_y: 0.2, height: 1.6}
+    - {name: tilt_gap_sloped_beam, x: -6.0, y: -1.7, size_x: 0.2, size_y: 1.78, height: 0.2, z: 0.981, roll: -0.45}
+    - {name: tilt_gap_leaning_board, x: -6.0, y: -2.275, size_x: 0.4, size_y: 0.389, height: 0.05, z: 0.6947, roll: -0.45}
+    - {name: tilt_gap_bay_fence_west_south, x: -4.4, y: -2.9, size_x: 0.2, size_y: 0.6, height: 0.5}
+    - {name: tilt_gap_bay_fence_west_north, x: -4.4, y: -0.5, size_x: 0.2, size_y: 0.6, height: 0.5}
+    - {name: tilt_gap_bay_fence_south, x: -3.2, y: -3.1, size_x: 2.6, size_y: 0.2, height: 0.5}
+    - {name: tilt_gap_bay_fence_north, x: -3.2, y: -0.3, size_x: 2.6, size_y: 0.2, height: 0.5}
+    - {name: tilt_gap_bay_fence_east, x: -1.8, y: -1.7, size_x: 0.2, size_y: 3.0, height: 0.5}
+    - {name: pallet, x: -13.5, y: 1.3, size_x: 1.2, size_y: 0.8, height: 1.0, known: false}
+    - {name: low_beam, x: 0.5, y: -5.5, size_x: 0.2, size_y: 3.0, height: 0.2, z: 1.23, known: false}
+    - {name: brace_left, x: -3.5, y: -7.7, size_x: 0.4, size_y: 1.0, height: 1.45, z: 0.75}
+    - {name: brace_right, x: -3.5, y: -9.3, size_x: 0.4, size_y: 1.0, height: 1.45, z: 0.75}
+    movers:
+    - name: crossing_worker
+      start: [5.275, 3.0]
+      end: [5.275, -3.0]
+      size_x: 0.5
+      size_y: 0.5
+      height: 1.8
+      speed_mps: 0.8
+      trigger_distance_m: 2.5
+      crossings: 1
+  tilt_fixture_nav:
+    description: 'Across the open delivery yard under a rolled beam, past an unmapped tilted crate and a yawed pallet: turned
+      obstacles in one scene.'
+    start: [-5.0, -5.5, 0.0]
+    arm_pose: carry
+    goals:
+    - [4.0, -5.5, 0.0]
+    timeout_s: 120
+    obstacles:
+    - {name: tilted_beam, x: 0.0, y: -5.5, size_x: 0.2, size_y: 3.0, height: 0.2, z: 1.5, roll: 0.15}
+    - {name: tilted_crate, x: -2.0, y: -4.3, size_x: 0.6, size_y: 0.6, height: 0.6, z: 0.3, roll: 0.2, pitch: 0.3, known: false}
+    - {name: yawed_pallet, x: 1.5, y: -7.6, size_x: 1.2, size_y: 0.8, height: 0.15, yaw: 0.6}

@@ -1,0 +1,60 @@
+#pragma once
+// The scenario catalog (data/scenarios/catalog.yaml; its header describes the format): a site, and per scenario the
+// robot's start, its arm pose, the goals, the obstacles added to the site (each on the robot's map or not) and the moving
+// workers. The test bed reads it for its examples and the ROS bridge; planners read it for the goals and the known map.
+#include <Eigen/Core>
+#include <string>
+#include <vector>
+
+#include "site_testbed/paths.hpp"
+#include "site_testbed/robot_profile.hpp"
+#include "site_testbed/types.hpp"
+
+namespace site_testbed
+{
+struct Obstacle
+{
+  SceneBox box;       // its centre: the obstacle's bottom z plus half its height
+  bool known = true;  // on the robot's map; false: the robot can only learn of it from the lidar
+};
+
+struct Scenario
+{
+  std::string name, description, site;
+  Pose2 start;
+  std::string arm_pose;  // a pose of the robot profile's payload.json
+  std::vector<Pose2> goals;
+  double timeout_s = 120.0;
+  std::vector<Eigen::Vector2d> route;  // optional: a reference path from the start to the first goal
+  std::vector<Obstacle> obstacles;
+  std::vector<MoverSpec> movers;
+};
+
+class ScenarioCatalog
+{
+public:
+  // Reads and checks every scenario. Throws std::runtime_error naming the file, the scenario and the key for an unknown
+  // key, a missing or malformed entry, a value out of range, two obstacles or movers of one name, or a site without
+  // data_dir()/sites/<site>/.
+  explicit ScenarioCatalog(const std::string & path = data_dir() + "/scenarios/catalog.yaml");
+  std::vector<std::string> names() const;  // in the file's order
+  // Throws std::runtime_error naming the scenario and the catalog file for an unknown name.
+  Scenario get(const std::string & name) const;
+  const std::string & path() const { return path_; }
+
+private:
+  std::string path_;
+  std::vector<Scenario> scenarios_;
+};
+
+// data_dir()/sites/<site>/site.xml
+std::string site_model_path(const std::string & site);
+// The site's boxes (data_dir()/sites/<site>/boxes.yaml), in the file's order.
+std::vector<SceneBox> load_site_boxes(const std::string & site);
+// What the plant adds to the site: every obstacle, on the map or not, and the movers.
+ScenarioSetup to_setup(const Scenario & scenario);
+// The robot's map: the site's boxes, then the scenario's known obstacles.
+std::vector<SceneBox> known_boxes(const Scenario & scenario);
+// The scenario's arm pose in the profile's joint order. Throws std::runtime_error naming an unknown pose.
+Vec6 start_joints(const Scenario & scenario, const RobotProfile & profile);
+}  // namespace site_testbed

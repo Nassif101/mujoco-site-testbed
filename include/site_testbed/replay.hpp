@@ -1,18 +1,23 @@
 #pragma once
 // Open-loop replay of recorded commands through the realistic plant (for calibration against recordings and for
 // examples): JSON in, JSON out, no ROS. Input:
-//   {"start": {"base": [x, y, yaw], "q": [6]}, "duration_s": D, "sample_period_s": 0.02,
-//    "base_commands": [[t, v, omega], ...],                       // as the base received them, t from the start
+//   {"scenario": NAME,                                            // optional: a catalog scenario (its site, obstacles,
+//                                                                 // movers and, without "start", its start)
+//    "start": {"base": [x, y, yaw], "q": [6]}, "duration_s": D, "sample_period_s": 0.02,
+//    "base_commands": [[t, v, omega], ...],                       // as the base received them, t from the start,
+//                                                                 // strictly increasing
 //    "arm_streams": [{"t": receipt, "start": jtc_start, "points": [{"t": .., "q": [6], "v": [6]}, ..]}, ..],
 //                                         // "start" only for a stamped stream; absent: on receipt (the JTC's output crosses arm_command_delay_s)
 //    "params": {"arm_command_delay_s": .., "kp": [6], ..},        // optional profile overrides (apply_overrides)
-//    "world": "site" | "ground",                                  // `site_mjcf` (default) or data_dir()/sites/ground.xml
+//    "world": "site" | "ground",                                  // without a scenario: `site_mjcf` (default) or
+//                                                                 // data_dir()/sites/ground.xml
 //    "seed": 1}                                                   // the plant's seed (default 1)
 // A base command holds until the next one; with none for longer than the profile's stale_s the base brakes to a stop
 // (a recording's commands come every few tens of milliseconds).
 // Output: {"t": [..] (the times the states are reported), "base": [[x, y, yaw]], "twist": [[v, omega]] (as measured
 // base_state_delay before t), "q": [[6]], "qd": [[6]] (as measured arm_state_delay before t), "q_ref": [[6]] (the JTC's
-// reference at t), "params": {..}}.
+// reference at t), "contacts": the physics substeps with a robot contact, "movers": [{"name", "x", "y", "walked_m",
+// "blocked_s", "triggered", "finished"}] at the end, "params": {..}}.
 #include <nlohmann/json.hpp>
 #include <string>
 
@@ -28,7 +33,7 @@ namespace site_testbed
 // unknown name, a bad index or a value the plant cannot run with (kp <= 0, a negative delay, ...).
 void apply_overrides(RobotProfile & profile, const nlohmann::json & params);
 
-// Throws std::invalid_argument for an unknown world or a bad override, and nlohmann::json's exceptions for a missing or
-// mistyped entry.
+// Throws std::invalid_argument naming the entry for an unknown entry, a missing, mistyped or non-finite value, base
+// command times that do not increase, an unknown scenario or world, or a bad override.
 nlohmann::json replay(const nlohmann::json & input, RobotProfile profile, const std::string & site_mjcf);
 }  // namespace site_testbed

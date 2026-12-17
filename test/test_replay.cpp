@@ -1,6 +1,11 @@
 // The replay: recorded commands replayed open loop through the realistic plant.
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <fstream>
+#include <limits>
+#include <string>
+
 #include "site_testbed/replay.hpp"
 
 namespace tb = site_testbed;
@@ -189,4 +194,128 @@ TEST(Replay, RejectsWheelOverridesOnAPlanarBase)
   ASSERT_EQ(p.base_model, tb::BaseModel::Planar);
   for (const char * key : {"wheel_kv", "contact_mu", "contact_impratio"})
     EXPECT_THROW(tb::apply_overrides(p, json{{key, 1.0}}), std::invalid_argument) << key;
+}
+
+namespace
+{
+// The message of the replay's std::invalid_argument for `in` ("" when it runs).
+std::string replay_error(const json & in, const tb::RobotProfile & p)
+{
+  try {
+    tb::replay(in, p, site());
+  } catch (const std::invalid_argument & e) {
+    return e.what();
+  }
+  return "";
+}
+}  // namespace
+
+TEST(Replay, RejectsNonIncreasingTimes)
+{
+  const auto p = profile();
+  json in = input(p);
+  in["base_commands"] = json::array({{0.0, 0.5, 0.0}, {2.0, 0.0, 0.0}, {1.0, 0.8, 0.0}});
+  const std::string error = replay_error(in, p);
+  EXPECT_NE(error.find("base_commands[2]"), std::string::npos) << error;
+  in["base_commands"] = json::array({{0.0, 0.5, 0.0}, {0.0, 0.3, 0.0}});
+  EXPECT_NE(replay_error(in, p).find("base_commands[1]"), std::string::npos);
+}
+
+TEST(Replay, RejectsNonFiniteValues)
+{
+  const auto p = profile();
+  json in = input(p);
+  in["base_commands"][3][1] = std::nan("");
+  EXPECT_NE(replay_error(in, p).find("base_commands[3]"), std::string::npos);
+  in = input(p);
+  in["start"]["q"][2] = std::numeric_limits<double>::infinity();
+  EXPECT_NE(replay_error(in, p).find("start.q"), std::string::npos);
+  in = input(p);
+  in["arm_streams"][0]["points"][1]["v"][0] = std::nan("");
+  EXPECT_NE(replay_error(in, p).find("arm_streams[0].points[1]"), std::string::npos);
+}
+
+TEST(Replay, NamesAMalformedEntry)
+{
+  const auto p = profile();
+  json in = input(p);
+  in["base_commands"][4] = {0.1, 0.3};  // two numbers
+  EXPECT_NE(replay_error(in, p).find("base_commands[4]"), std::string::npos);
+  in = input(p);
+  in["start"].erase("q");
+  EXPECT_NE(replay_error(in, p).find("start"), std::string::npos);
+  in = input(p);
+  in["duration_s"] = -1.0;
+  EXPECT_NE(replay_error(in, p).find("duration_s"), std::string::npos);
+}
+
+TEST(Replay, RejectsAnUnknownEntry)
+{
+  const auto p = profile();
+  json in = input(p);
+  in["wrold"] = "ground";  // a misspelling must not run on the default world
+  EXPECT_NE(replay_error(in, p).find("wrold"), std::string::npos);
+}
+
+TEST(Replay, RejectsAnUnknownScenario)
+{
+  const auto p = profile();
+  json in = input(p);
+  in["scenario"] = "no_such_scenario";
+  EXPECT_NE(replay_error(in, p).find("no_such_scenario"), std::string::npos);
+  in["scenario"] = "v2_open_yard_nav";
+  in["world"] = "ground";  // a scenario brings its own site
+  EXPECT_NE(replay_error(in, p).find("world"), std::string::npos);
+}
+
+TEST(Replay, StartsAtTheScenarioStart)
+{
+  const auto p = tb::load_profile(PROFILE_YAML);
+  json in;
+  in["scenario"] = "v2_open_yard_nav";
+  in["duration_s"] = 0.1;
+  const json out = tb::replay(in, p, site());
+  const json & base = out.at("base").front();
+  EXPECT_NEAR(base.at(0).get<double>(), -6.0, 1e-6);
+  EXPECT_NEAR(base.at(1).get<double>(), -3.5, 1e-6);
+  EXPECT_NEAR(base.at(2).get<double>(), -0.523599, 1e-6);
+  for (int j = 0; j < 6; ++j) EXPECT_NEAR(out.at("q").front().at(j).get<double>(), p.poses.at("carry")(j), 1e-9) << j;
+}
+
+TEST(Replay, ReportsContactsAndMovers)
+{
+  // a worker on walkway W1 crosses the spine ahead; a drive into a site column touches it, one into the empty yard not
+  const auto p = tb::load_profile(PROFILE_YAML);
+  json in;
+  in["scenario"] = "v2_worker_crossing_nav";
+  in["duration_s"] = 6.0;
+  in["base_commands"] = json::array();
+  for (int k = 0; k <= 300; ++k) in["base_commands"].push_back({0.02 * k, 0.5, 0.0});
+  const json out = tb::replay(in, p, site());
+  ASSERT_EQ(out.at("movers").size(), 1u);
+  EXPECT_EQ(out.at("movers").front().at("name"), "crossing_worker");
+  EXPECT_TRUE(out.at("movers").front().at("triggered").get<bool>());
+  json column;
+  column["start"] = {{"base", {17.6, 11.25, 0.0}}, {"q", std::vector<double>(p.poses.at("carry").data(), p.poses.at("carry").data() + 6)}};
+  column["duration_s"] = 6.0;
+  column["base_commands"] = json::array();
+  for (int k = 0; k <= 300; ++k) column["base_commands"].push_back({0.02 * k, 0.3, 0.0});
+  EXPECT_GT(tb::replay(column, p, site()).at("contacts").get<long>(), 0);
+  json open;  // 1.5 m into the empty yard: nothing touched
+  open["scenario"] = "v2_open_yard_nav";
+  open["duration_s"] = 3.0;
+  open["base_commands"] = json::array();
+  for (int k = 0; k <= 150; ++k) open["base_commands"].push_back({0.02 * k, 0.5, 0.0});
+  EXPECT_EQ(tb::replay(open, p, site()).at("contacts").get<long>(), 0);
+}
+
+TEST(Replay, TheOpenYardExampleEndsNearTheGoal)
+{
+  // examples/drive_open_yard.json: straight at 0.5 m/s from the scenario's start toward its goal, open loop
+  std::ifstream file(std::string(EXAMPLES_DIR) + "/drive_open_yard.json");
+  ASSERT_TRUE(file.good());
+  const json out = tb::replay(json::parse(file), tb::load_profile(PROFILE_YAML), site());
+  const json & end = out.at("base").back();
+  EXPECT_LT(std::hypot(end.at(0).get<double>() - 3.0, end.at(1).get<double>() + 8.5), 1.0);  // the goal (3.0, -8.5)
+  EXPECT_EQ(out.at("contacts").get<long>(), 0);
 }

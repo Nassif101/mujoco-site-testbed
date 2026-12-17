@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 #include <memory>
 #include <stdexcept>
@@ -143,9 +144,10 @@ void apply_profile(mjModel * m, const RobotProfile & p)
   mj_setConst(m, d);
   mj_deleteData(d);
 }
-}  // namespace
 
-mjModel * build_model(const RobotProfile & profile, const std::string & site_mjcf, const ScenarioSetup & scenario, bool wheels)
+// The composed spec: the site with the robot attached, the scenario's boxes and movers, the reserved bodies, the
+// physics options.
+SpecPtr compose(const RobotProfile & profile, const std::string & site_mjcf, const ScenarioSetup & scenario, bool wheels)
 {
   SpecPtr site = parse(site_mjcf);
   SpecPtr robot = parse(wheels ? profile.model_wheels_path : profile.model_path);
@@ -200,10 +202,37 @@ mjModel * build_model(const RobotProfile & profile, const std::string & site_mjc
 
   site->option.timestep = kPhysicsStepS;
   site->option.integrator = mjINT_IMPLICITFAST;
+  return site;
+}
+}  // namespace
+
+mjModel * build_model(const RobotProfile & profile, const std::string & site_mjcf, const ScenarioSetup & scenario, bool wheels)
+{
+  SpecPtr site = compose(profile, site_mjcf, scenario, wheels);
   std::unique_ptr<mjModel, void (*)(mjModel *)> m(mj_compile(site.get(), nullptr), mj_deleteModel);
   if (!m) throw std::runtime_error(std::string("build_model: ") + mjs_getError(site.get()));
   apply_profile(m.get(), profile);
   return m.release();
+}
+
+std::string model_xml(RobotProfile profile, const std::string & site_mjcf, const ScenarioSetup & scenario, bool wheels)
+{
+  SpecPtr site = compose(profile, site_mjcf, scenario, wheels);
+  std::unique_ptr<mjModel, void (*)(mjModel *)> m(mj_compile(site.get(), nullptr), mj_deleteModel);
+  if (!m) throw std::runtime_error(std::string("model_xml: ") + mjs_getError(site.get()));
+  apply_profile(m.get(), profile);
+  resolve_arm_gains(m.get(), profile);  // as the plant does at reset
+  if (!mj_copyBack(site.get(), m.get())) throw std::runtime_error(std::string("model_xml: ") + mjs_getError(site.get()));
+  char error[1000] = "";
+  std::string xml(1 << 20, '\0');
+  int result = mj_saveXMLString(site.get(), xml.data(), static_cast<int>(xml.size()), error, sizeof(error));
+  if (result > 0) {  // the buffer was too small: the size it needs
+    xml.assign(static_cast<size_t>(result) + 1, '\0');
+    result = mj_saveXMLString(site.get(), xml.data(), static_cast<int>(xml.size()), error, sizeof(error));
+  }
+  if (result != 0) throw std::runtime_error(std::string("model_xml: ") + error);
+  xml.resize(std::strlen(xml.c_str()));
+  return xml;
 }
 
 void resolve_arm_gains(mjModel * m, RobotProfile & p)

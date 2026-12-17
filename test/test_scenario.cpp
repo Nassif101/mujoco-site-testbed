@@ -1,0 +1,316 @@
+// The scenario catalog: its format and checks, the scenarios' obstacles and movers in the compiled model, the known
+// map, the start, and a scenario's composed model written as MJCF.
+#include <gtest/gtest.h>
+
+#include <unistd.h>
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <regex>
+#include <string>
+
+#include "site_testbed/model_builder.hpp"
+#include "site_testbed/paths.hpp"
+#include "site_testbed/scenario.hpp"
+
+namespace fs = std::filesystem;
+namespace tb = site_testbed;
+
+namespace
+{
+const tb::ScenarioCatalog & catalog()
+{
+  static const tb::ScenarioCatalog c;
+  return c;
+}
+
+struct Compiled
+{
+  mjModel * m;
+  explicit Compiled(const std::string & scenario)
+  {
+    const tb::Scenario s = catalog().get(scenario);
+    m = tb::build_model(tb::load_profile(PROFILE_YAML), tb::site_model_path(s.site), tb::to_setup(s));
+  }
+  ~Compiled() { mj_deleteModel(m); }
+  int geom(const std::string & name) const
+  {
+    const int g = mj_name2id(m, mjOBJ_GEOM, name.c_str());
+    EXPECT_GE(g, 0) << name;
+    return g;
+  }
+  double lo(const std::string & name, int axis) const { return m->geom_pos[3 * geom(name) + axis] - m->geom_size[3 * geom(name) + axis]; }
+  double hi(const std::string & name, int axis) const { return m->geom_pos[3 * geom(name) + axis] + m->geom_size[3 * geom(name) + axis]; }
+};
+
+// A catalog file with one scenario whose text is `scenario` (YAML, indented under its name); the loader's error.
+std::string load_error(const std::string & scenario, const std::string & top = "format: 1\nsite: construction_site_v2\n")
+{
+  const fs::path path = fs::temp_directory_path() / ("site_testbed_catalog_" + std::to_string(getpid()) + ".yaml");
+  std::ofstream(path) << top << "scenarios:\n  probe:\n" << scenario;
+  std::string error;
+  try {
+    tb::ScenarioCatalog c(path.string());
+  } catch (const std::runtime_error & e) {
+    error = e.what();
+  }
+  fs::remove(path);
+  return error;
+}
+const std::string kValid = "    description: A probe.\n    start: [0, 0, 0]\n    arm_pose: carry\n    goals: [[1, 0, 0]]\n";
+}  // namespace
+
+TEST(Catalog, LoadsEveryScenario)
+{
+  const auto names = catalog().names();
+  ASSERT_EQ(names.size(), 45u);
+  const auto profile = tb::load_profile(PROFILE_YAML);
+  for (const auto & name : names) {
+    const tb::Scenario s = catalog().get(name);
+    EXPECT_EQ(s.name, name);
+    EXPECT_FALSE(s.description.empty()) << name;
+    EXPECT_FALSE(s.goals.empty()) << name;
+    EXPECT_NO_THROW(tb::start_joints(s, profile)) << name;
+    mjModel * m = nullptr;
+    EXPECT_NO_THROW(m = tb::build_model(profile, tb::site_model_path(s.site), tb::to_setup(s))) << name;
+    mj_deleteModel(m);
+  }
+}
+
+TEST(Catalog, DescriptionsAreForOutsideReaders)
+{
+  const std::regex internal(R"(\b(B[1-5]|F[1-3]|E[1-5]|baseline|Phase|user|spec|Task|expected|Expected|campaign)\b)");
+  for (const auto & name : catalog().names())
+    EXPECT_FALSE(std::regex_search(catalog().get(name).description, internal)) << name;
+}
+
+TEST(Catalog, ObstacleStandsOnTheGroundUnlessZIsGiven)
+{
+  // z is the bottom's height: a beam's underside, a box on the ground without it
+  EXPECT_NEAR(Compiled("v2_low_beam_123_nav").lo("scenario/low_beam", 2), 1.23, 1e-9);
+  const tb::Scenario pallet = catalog().get("v2_unknown_pallet_nav");
+  ASSERT_EQ(pallet.obstacles.size(), 1u);
+  EXPECT_NEAR(pallet.obstacles.front().box.center.z(), pallet.obstacles.front().box.size.z() / 2.0, 1e-12);
+}
+
+TEST(Catalog, UnknownObstaclesAreInTheWorldButNotTheMap)
+{
+  const tb::Scenario s = catalog().get("v2_unknown_pallet_nav");
+  const auto setup = tb::to_setup(s);
+  ASSERT_EQ(setup.boxes.size(), 1u);
+  EXPECT_EQ(setup.boxes.front().name, "pallet");
+  const auto site = tb::load_site_boxes(s.site);
+  const auto map = tb::known_boxes(s);
+  EXPECT_EQ(map.size(), site.size());  // the pallet is not on the map
+  const tb::Scenario gate = catalog().get("v2_gate_right_swing_nav");  // two known posts, one unknown shelf
+  EXPECT_EQ(tb::known_boxes(gate).size(), site.size() + 2);
+  EXPECT_EQ(tb::known_boxes(gate).back().name, "gate_post_right");
+}
+
+TEST(Catalog, StartJointsAreTheArmPose)
+{
+  const auto profile = tb::load_profile(PROFILE_YAML);
+  EXPECT_EQ(tb::start_joints(catalog().get("v2_open_yard_nav"), profile), profile.poses.at("carry"));
+  tb::Scenario s = catalog().get("v2_open_yard_nav");
+  s.arm_pose = "nowhere";
+  try {
+    tb::start_joints(s, profile);
+    FAIL() << "no exception";
+  } catch (const std::runtime_error & e) {
+    EXPECT_NE(std::string(e.what()).find("nowhere"), std::string::npos) << e.what();
+  }
+}
+
+TEST(Catalog, RejectsAnUnknownKeyNamingIt)
+{
+  const std::string error = load_error(kValid + "    goal: [1, 0, 0]\n");
+  EXPECT_NE(error.find("probe"), std::string::npos) << error;
+  EXPECT_NE(error.find("goal"), std::string::npos) << error;
+  const std::string obstacle = load_error(kValid + "    obstacles: [{name: b, x: 1, y: 1, size_x: 1, size_y: 1, height: 1, hieght: 2}]\n");
+  EXPECT_NE(obstacle.find("hieght"), std::string::npos) << obstacle;
+  EXPECT_NE(load_error(kValid, "format: 1\nsite: construction_site_v2\nsites: x\n").find("sites"), std::string::npos);
+}
+
+TEST(Catalog, RejectsAScenarioWithoutGoals)
+{
+  const std::string none = load_error("    description: A probe.\n    start: [0, 0, 0]\n    arm_pose: carry\n");
+  EXPECT_NE(none.find("goals"), std::string::npos) << none;
+  const std::string empty = load_error("    description: A probe.\n    start: [0, 0, 0]\n    arm_pose: carry\n    goals: []\n");
+  EXPECT_NE(empty.find("goals"), std::string::npos) << empty;
+}
+
+TEST(Catalog, RejectsMalformedValuesNamingTheKey)
+{
+  EXPECT_NE(load_error("    description: A probe.\n    start: [0, 0]\n    arm_pose: carry\n    goals: [[1, 0, 0]]\n").find("start"),
+            std::string::npos);
+  EXPECT_NE(load_error(kValid + "    timeout_s: soon\n").find("timeout_s"), std::string::npos);
+  EXPECT_NE(load_error(kValid + "    obstacles: [{name: b, x: 1, y: 1, size_x: -1, size_y: 1, height: 1}]\n").find("size_x"),
+            std::string::npos);
+  EXPECT_NE(load_error(kValid + "    obstacles: [{name: b, x: 1, y: 1, size_x: 1, size_y: 1, height: 1},"
+                                " {name: b, x: 2, y: 1, size_x: 1, size_y: 1, height: 1}]\n").find("b twice"),
+            std::string::npos);  // two obstacles named alike
+  EXPECT_NE(load_error(kValid + "    movers: [{name: w, start: [0, 1], end: [0, -1], size_x: 0.5, size_y: 0.5, height: 1.8}]\n")
+              .find("speed_mps"),
+            std::string::npos);
+  EXPECT_NE(load_error(kValid, "format: 2\nsite: construction_site_v2\n").find("format"), std::string::npos);
+  EXPECT_EQ(load_error(kValid), "");  // the probe itself loads
+}
+
+TEST(Catalog, RejectsAnUnknownSite)
+{
+  const std::string error = load_error(kValid, "format: 1\nsite: the_moon\n");
+  EXPECT_NE(error.find("the_moon"), std::string::npos) << error;
+}
+
+TEST(Catalog, UnknownScenarioNamesTheCatalogFile)
+{
+  try {
+    catalog().get("no_such_scenario");
+    FAIL() << "no exception";
+  } catch (const std::runtime_error & e) {
+    const std::string what = e.what();
+    EXPECT_NE(what.find("no_such_scenario"), std::string::npos) << what;
+    EXPECT_NE(what.find("catalog.yaml"), std::string::npos) << what;
+  }
+}
+
+TEST(ScenarioFixtures, GateOpeningIs105)
+{
+  for (const std::string scenario : {"v2_gate_right_swing_nav", "v2_door_then_beam_nav"}) {
+    const Compiled c(scenario);
+    EXPECT_NEAR(c.lo("scenario/gate_post_left", 1) - c.hi("scenario/gate_post_right", 1), 1.05, 1e-9) << scenario;
+  }
+}
+
+TEST(ScenarioFixtures, BeamUndersides)
+{
+  EXPECT_NEAR(Compiled("v2_low_beam_123_nav").lo("scenario/low_beam", 2), 1.23, 1e-9);
+  EXPECT_NEAR(Compiled("v2_low_beam_130_nav").lo("scenario/low_beam", 2), 1.30, 1e-9);
+  EXPECT_NEAR(Compiled("v2_door_then_beam_nav").lo("scenario/low_beam", 2), 1.23, 1e-9);
+}
+
+TEST(ScenarioFixtures, OnlyTheScenarioBoxesAreAdded)
+{
+  const Compiled c("v2_gate_right_swing_nav");
+  int scenario_geoms = 0;
+  for (int g = 0; g < c.m->ngeom; ++g) scenario_geoms += std::string(mj_id2name(c.m, mjOBJ_GEOM, g) ? mj_id2name(c.m, mjOBJ_GEOM, g) : "").rfind("scenario/", 0) == 0;
+  EXPECT_EQ(scenario_geoms, 3);  // the two posts and the shelf
+}
+
+TEST(ScenarioFixtures, MoversBecomeMocapBodies)
+{
+  const Compiled c("v2_worker_crossing_nav");
+  const int body = mj_name2id(c.m, mjOBJ_BODY, "mover/crossing_worker");
+  ASSERT_GE(body, 0);
+  EXPECT_GE(c.m->body_mocapid[body], 0);
+  EXPECT_NEAR(c.m->body_pos[3 * body + 2], 0.9, 1e-12);
+}
+
+// The tightness series: four beam heights and four gap widths, each straight and after a left turn.
+TEST(ScenarioFixtures, TheTightnessSeriesTurnsTheSameObstacleWithTheRoute)
+{
+  const double beam[] = {1.25, 1.23, 1.21, 1.19};  // the beam's underside (m)
+  const double gap[] = {0.30, 0.27, 0.24, 0.21};   // each brace's face from the route (m)
+  for (int k = 0; k < 4; ++k) {
+    const std::string step = std::to_string(k + 1);
+    const Compiled bs("e3_beam_straight_" + step), bt("e3_beam_turn_" + step);
+    for (const Compiled * c : {&bs, &bt}) {
+      EXPECT_NEAR(c->lo("scenario/low_beam", 2), beam[k], 1e-9) << step;
+      EXPECT_NEAR(c->hi("scenario/low_beam", 2) - c->lo("scenario/low_beam", 2), 0.2, 1e-9);
+    }
+    // 0.2 m deep along the travel, 3.0 m across it: x then y on the straight approach (east), y then x after the turn (north)
+    EXPECT_NEAR(bs.hi("scenario/low_beam", 0) - bs.lo("scenario/low_beam", 0), 0.2, 1e-9);
+    EXPECT_NEAR(bs.hi("scenario/low_beam", 1) - bs.lo("scenario/low_beam", 1), 3.0, 1e-9);
+    EXPECT_NEAR(bt.hi("scenario/low_beam", 1) - bt.lo("scenario/low_beam", 1), 0.2, 1e-9);
+    EXPECT_NEAR(bt.hi("scenario/low_beam", 0) - bt.lo("scenario/low_beam", 0), 3.0, 1e-9);
+
+    const Compiled gs("e3_gap_straight_" + step), gt("e3_gap_turn_" + step);
+    // the gap is centred on the route: y = -5.5 on the straight approach, x = -1.5 after the turn
+    EXPECT_NEAR(gs.lo("scenario/brace_left", 1) - (-5.5), gap[k], 1e-9) << step;
+    EXPECT_NEAR(-5.5 - gs.hi("scenario/brace_right", 1), gap[k], 1e-9) << step;
+    EXPECT_NEAR(-1.5 - gt.hi("scenario/brace_left", 0), gap[k], 1e-9) << step;
+    EXPECT_NEAR(gt.lo("scenario/brace_right", 0) - (-1.5), gap[k], 1e-9) << step;
+    for (const Compiled * c : {&gs, &gt})
+      for (const char * brace : {"scenario/brace_left", "scenario/brace_right"}) {
+        EXPECT_NEAR(c->lo(brace, 2), 0.75, 1e-9) << "raised above the base";
+        EXPECT_NEAR(c->hi(brace, 2), 2.2, 1e-9);
+      }
+    EXPECT_NEAR(gs.hi("scenario/brace_left", 0) - gs.lo("scenario/brace_left", 0), 0.4, 1e-9);  // deep along the travel
+    EXPECT_NEAR(gt.hi("scenario/brace_left", 1) - gt.lo("scenario/brace_left", 1), 0.4, 1e-9);
+  }
+}
+
+// A worker who stands between crossings: the dwell reaches the plant; a mover without one stands 0 s.
+TEST(ScenarioFixtures, DwellReachesThePlant)
+{
+  const auto leaves = tb::to_setup(catalog().get("v2_worker_hallway_leaves_nav"));
+  ASSERT_EQ(leaves.movers.size(), 1u);
+  EXPECT_GT(leaves.movers.front().dwell_s, 0.0);
+  EXPECT_EQ(leaves.movers.front().crossings, 2);
+  const auto stays = tb::to_setup(catalog().get("v2_worker_hallway_stays_nav"));
+  ASSERT_EQ(stays.movers.size(), 1u);
+  EXPECT_EQ(stays.movers.front().dwell_s, 0.0);
+}
+
+// A box's roll and pitch reach the plant with its yaw, for a known box and for one the map does not have (the plant
+// always has every box).
+TEST(ScenarioFixtures, CopiesRollAndPitch)
+{
+  const tb::Scenario s = catalog().get("tilt_fixture_nav");
+  const auto setup = tb::to_setup(s);
+  ASSERT_EQ(setup.boxes.size(), s.obstacles.size());
+  bool tilted_unknown = false;
+  for (size_t i = 0; i < s.obstacles.size(); ++i) {
+    EXPECT_EQ(setup.boxes[i].roll, s.obstacles[i].box.roll);
+    EXPECT_EQ(setup.boxes[i].pitch, s.obstacles[i].box.pitch);
+    EXPECT_EQ(setup.boxes[i].yaw, s.obstacles[i].box.yaw);
+    tilted_unknown |= !s.obstacles[i].known && (s.obstacles[i].box.roll != 0.0 || s.obstacles[i].box.pitch != 0.0);
+  }
+  EXPECT_TRUE(tilted_unknown);  // the tilted crate
+}
+
+TEST(ModelBuilder, ExportedModelLoadsLikeTheComposedOne)
+{
+  // the default profile: the base on its wheels, the arm's gains by its rule; the export carries what the plant runs
+  const tb::Scenario s = catalog().get("showcase_nav");
+  auto profile = tb::load_profile(PROFILE_YAML);
+  const bool wheels = profile.base_model == tb::BaseModel::Wheels;
+  ASSERT_TRUE(wheels);
+  const std::string xml = tb::model_xml(profile, tb::site_model_path(s.site), tb::to_setup(s), wheels);
+  const fs::path path = fs::temp_directory_path() / ("site_testbed_export_" + std::to_string(getpid()) + ".xml");
+  std::ofstream(path) << xml;
+  char error[1000] = "";
+  mjModel * exported = mj_loadXML(path.string().c_str(), nullptr, error, sizeof(error));
+  fs::remove(path);
+  ASSERT_NE(exported, nullptr) << error;
+  mjModel * composed = tb::build_model(profile, tb::site_model_path(s.site), tb::to_setup(s), wheels);
+  tb::resolve_arm_gains(composed, profile);  // as the plant does at reset
+  ASSERT_EQ(exported->nbody, composed->nbody);
+  ASSERT_EQ(exported->ngeom, composed->ngeom);
+  ASSERT_EQ(exported->nu, composed->nu);
+  ASSERT_EQ(exported->nv, composed->nv);
+  EXPECT_EQ(exported->nq, composed->nq);
+  EXPECT_EQ(exported->nmocap, composed->nmocap);
+  EXPECT_EQ(exported->opt.timestep, composed->opt.timestep);
+  EXPECT_EQ(exported->opt.integrator, composed->opt.integrator);
+  EXPECT_EQ(exported->opt.cone, composed->opt.cone);
+  EXPECT_EQ(exported->opt.impratio, composed->opt.impratio);
+  // MuJoCo's XML writer keeps 6 significant digits
+  const auto near = [](double a, double b) { return std::abs(a - b) <= 1e-5 * std::abs(b) + 1e-12; };
+  for (int a = 0; a < composed->nu; ++a) {
+    EXPECT_TRUE(near(exported->actuator_gainprm[a * mjNGAIN], composed->actuator_gainprm[a * mjNGAIN])) << a;
+    for (int k = 0; k < 3; ++k)
+      EXPECT_TRUE(near(exported->actuator_biasprm[a * mjNBIAS + k], composed->actuator_biasprm[a * mjNBIAS + k])) << a;
+    EXPECT_EQ(exported->actuator_forcelimited[a], composed->actuator_forcelimited[a]) << a;
+    EXPECT_TRUE(near(exported->actuator_forcerange[2 * a + 1], composed->actuator_forcerange[2 * a + 1])) << a;
+  }
+  for (int v = 0; v < composed->nv; ++v) {
+    EXPECT_TRUE(near(exported->dof_armature[v], composed->dof_armature[v])) << v;
+    EXPECT_TRUE(near(exported->dof_damping[v], composed->dof_damping[v])) << v;
+    EXPECT_TRUE(near(exported->dof_frictionloss[v], composed->dof_frictionloss[v])) << v;
+  }
+  for (int g = 0; g < composed->ngeom; ++g) EXPECT_TRUE(near(exported->geom_friction[3 * g], composed->geom_friction[3 * g])) << g;
+  mj_deleteModel(exported);
+  mj_deleteModel(composed);
+}
