@@ -40,12 +40,9 @@ echo "smoke_bridge: a scan of $WIDTH points"
 
 # the clock advances (seconds and nanoseconds: a slow machine may run the simulation slower than real time; each
 # `ros2 topic echo` gets 30 s, as a slow machine's discovery can take more than 10)
-clock_now() {
-  timeout 30 ros2 topic echo --once /clock rosgraph_msgs/msg/Clock 2>/dev/null | python3 -c '
-import sys, yaml
-c = yaml.safe_load(sys.stdin.read().split("---")[0])["clock"]
-t = c["sec"] + c["nanosec"] * 1e-9
-print(f"{t:.3f}")'
+clock_now() {  # the sim time in seconds; CSV lines only (a slow discovery may print warnings first)
+  timeout 30 ros2 topic echo --once --csv --field clock /clock rosgraph_msgs/msg/Clock 2>/dev/null \
+    | grep -E '^[0-9]+,[0-9]+$' | head -n 1 | awk -F, '{printf "%.3f", $1 + $2 / 1e9}'
 }
 T0=$(clock_now)
 [ -n "$T0" ] || T0=$(clock_now)  # a slow machine's first CLI call may miss the timeout
@@ -69,26 +66,25 @@ echo "smoke_bridge: arm_controller active"
 
 # the arm follows a 2 s goal: the shoulder pan 0.2 rad from where it is
 JOINTS="[shoulder_pan_joint, shoulder_lift_joint, elbow_joint, wrist_1_joint, wrist_2_joint, wrist_3_joint]"
-POSITIONS=$(timeout 30 ros2 topic echo --once /joint_states sensor_msgs/msg/JointState 2>/dev/null | python3 -c '
-import sys, yaml
-msg = yaml.safe_load(sys.stdin.read().split("---")[0])
-arm = dict(zip(msg["name"], msg["position"]))
-names = ["shoulder_pan_joint", "shoulder_lift_joint", "elbow_joint", "wrist_1_joint", "wrist_2_joint", "wrist_3_joint"]
-q = [arm[n] for n in names]
+POSITIONS=$(timeout 30 ros2 topic echo --once --csv --field position /joint_states sensor_msgs/msg/JointState 2>/dev/null \
+  | grep -m 1 "array('d'" | python3 -c '
+import re, sys
+# /joint_states: the four wheels, then the six arm joints in the profile order
+values = [float(v) for v in re.findall(r"-?[0-9][0-9.]*(?:e[-+]?[0-9]+)?", sys.stdin.read().split("[", 1)[1])]
+q = values[4:10]
 q[0] += 0.2
 print("[" + ", ".join(f"{v:.6f}" for v in q) + "]")
-') || fail "no /joint_states"
+')
+[[ "$POSITIONS" == \[* ]] || fail "no /joint_states"
 RESULT=$(timeout 30 ros2 action send_goal /arm_controller/follow_joint_trajectory control_msgs/action/FollowJointTrajectory \
   "{trajectory: {joint_names: $JOINTS, points: [{positions: $POSITIONS, time_from_start: {sec: 2}}]}}" 2>&1)
 echo "$RESULT" | grep -q SUCCEEDED || fail "the arm goal did not succeed: $(echo "$RESULT" | tail -n 3)"
 echo "smoke_bridge: the arm followed a goal"
 
 # /cmd_vel moves the base
-position() {
-  timeout 30 ros2 topic echo --once /odom nav_msgs/msg/Odometry 2>/dev/null | python3 -c '
-import sys, yaml
-p = yaml.safe_load(sys.stdin.read().split("---")[0])["pose"]["pose"]["position"]
-print(p["x"], p["y"])'
+position() {  # the base's x and y from /odom; CSV lines only
+  timeout 30 ros2 topic echo --once --csv --field pose.pose.position /odom nav_msgs/msg/Odometry 2>/dev/null \
+    | grep -E '^-?[0-9.e+-]+,-?[0-9.e+-]+,-?[0-9.e+-]+$' | head -n 1 | awk -F, '{print $1, $2}'
 }
 read -r X0 Y0 <<< "$(position)"
 [ -n "$X0" ] || fail "no /odom"
