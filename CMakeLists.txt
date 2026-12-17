@@ -11,13 +11,18 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(GNUInstallDirs)
 include(cmake/Dependencies.cmake)
 
-# MuJoCo's library, headers and license install with the package unless MuJoCo came from MUJOCO_ROOT.
-if(MUJOCO_ROOT)
-  set(install_mujoco_default OFF)
-else()
+# MuJoCo's library, headers and license install with the package when mujoco-livox-mid360 downloaded the release; a
+# MuJoCo from MUJOCO_ROOT or from a parent project's mujoco::mujoco stays where it is (its RPATH is kept instead).
+FetchContent_GetProperties(mujoco_release)
+if(mujoco_release_POPULATED)
   set(install_mujoco_default ON)
+else()
+  set(install_mujoco_default OFF)
 endif()
 option(SITE_TESTBED_INSTALL_MUJOCO "Install MuJoCo's library, headers and license with the package" ${install_mujoco_default})
+if(NOT SITE_TESTBED_INSTALL_MUJOCO)
+  set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
+endif()
 
 set(SITE_TESTBED_SHARE ${CMAKE_INSTALL_DATADIR}/mujoco_site_testbed)
 # the installed data relative to the installed library: a moved install still finds it
@@ -56,6 +61,12 @@ install(DIRECTORY data/ DESTINATION ${SITE_TESTBED_SHARE})
 install(FILES ${MID360_PATTERN_FILE} ${SITE_TESTBED_PATTERN_LICENSE} DESTINATION ${SITE_TESTBED_SHARE}/lidar)
 if(SITE_TESTBED_INSTALL_MUJOCO)
   get_target_property(mujoco_library mujoco::mujoco IMPORTED_LOCATION)
+  if(NOT mujoco_library)
+    get_target_property(mujoco_library mujoco::mujoco IMPORTED_LOCATION_RELEASE)
+  endif()
+  if(NOT mujoco_library)
+    message(FATAL_ERROR "SITE_TESTBED_INSTALL_MUJOCO: mujoco::mujoco names no library file to install; set it OFF")
+  endif()
   get_filename_component(mujoco_lib_dir ${mujoco_library} DIRECTORY)
   get_filename_component(mujoco_root ${mujoco_lib_dir} DIRECTORY)
   install(DIRECTORY ${mujoco_lib_dir}/ DESTINATION ${CMAKE_INSTALL_LIBDIR}
@@ -102,7 +113,8 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
       SOURCE_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data" PROFILE_YAML="${CMAKE_CURRENT_SOURCE_DIR}/data/robot/profile.yaml"
       PLANAR_PROFILE_YAML="${CMAKE_CURRENT_SOURCE_DIR}/test/data/profile_planar.yaml"
       SITE_MODEL="${site_dir}/site.xml" BOXES_YAML="${site_dir}/boxes.yaml" BOXES_SHA256="${boxes_sha256}"
-      BUILD_PATTERN="${MID360_PATTERN_FILE}" REFERENCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data/reference")
+      BUILD_PATTERN="${MID360_PATTERN_FILE}" REFERENCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test/data/reference"
+      INSTALL_LIBDIR="${CMAKE_INSTALL_LIBDIR}" INSTALL_DATADIR="${CMAKE_INSTALL_DATADIR}")
     gtest_discover_tests(test_${name} DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 300)
   endforeach()
 endif()

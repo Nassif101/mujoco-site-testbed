@@ -83,15 +83,20 @@ namespace
 {
 // A copy of the robot's data for this process (tests may run in parallel): profile variants are written into it, so
 // their relative references stay valid.
+struct RobotCopy
+{
+  fs::path dir = fs::temp_directory_path() / ("site_testbed_profile_" + std::to_string(getpid()));
+  RobotCopy()
+  {
+    fs::remove_all(dir);
+    fs::copy(fs::path(PROFILE_YAML).parent_path(), dir, fs::copy_options::recursive);
+  }
+  ~RobotCopy() { fs::remove_all(dir); }  // at exit
+};
 const fs::path & robot_copy()
 {
-  static const fs::path dir = [] {
-    const fs::path d = fs::temp_directory_path() / ("site_testbed_profile_" + std::to_string(getpid()));
-    fs::remove_all(d);
-    fs::copy(fs::path(PROFILE_YAML).parent_path(), d, fs::copy_options::recursive);
-    return d;
-  }();
-  return dir;
+  static const RobotCopy copy;
+  return copy.dir;
 }
 
 // The profile with one change, written into the copy; its path.
@@ -142,11 +147,7 @@ TEST(RobotProfile, ParsesBaseModelContactAndGainRule)
 
 TEST(RobotProfile, PlanarBaseWithExplicitGains)
 {
-  const tb::RobotProfile p = tb::load_profile(write_variant([](YAML::Node & r) {
-    r["realistic"]["base_model"] = "planar";
-    without_rule(r);
-    r["arm"]["damping"] = YAML::Load("[0, 0, 0, 0, 0, 0]");
-  }));
+  const tb::RobotProfile p = tb::load_profile(PLANAR_PROFILE_YAML);  // the planar test profile
   EXPECT_EQ(p.base_model, tb::BaseModel::Planar);
   EXPECT_FALSE(p.gain_rule.on);
   EXPECT_DOUBLE_EQ(p.kp(0), 2000.0);

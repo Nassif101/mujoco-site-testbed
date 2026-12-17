@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <string>
 
+#include <unistd.h>
+
 #include "site_testbed/paths.hpp"
 #include "site_testbed/robot_profile.hpp"
 
@@ -16,11 +18,12 @@ namespace tb = site_testbed;
 
 namespace
 {
-// A fresh directory under the system's temp directory, removed with the object.
+// A fresh directory under the system's temp directory (per process: test runs may overlap), removed with the object.
 struct TempDir
 {
   fs::path path;
-  explicit TempDir(const std::string & name) : path(fs::temp_directory_path() / ("site_testbed_" + name))
+  explicit TempDir(const std::string & name)
+  : path(fs::temp_directory_path() / ("site_testbed_" + name + "_" + std::to_string(getpid())))
   {
     fs::remove_all(path);
     fs::create_directories(path);
@@ -74,6 +77,18 @@ TEST(Paths, PrefersTheInstalledDataOverTheSource)
   EXPECT_EQ(tb::detail::resolve_data_dir(nullptr, installed.path.string(), SOURCE_DATA), installed.path.string());
 }
 
+TEST(Paths, AnEmptyEnvironmentValueIsUnset)
+{
+  EXPECT_EQ(tb::detail::resolve_data_dir("", "/nonexistent/share/mujoco_site_testbed", SOURCE_DATA), std::string(SOURCE_DATA));
+}
+
+TEST(Paths, InstalledDataIsBesideTheLibrarysPrefix)
+{
+  // the configure-time relative path from the library directory to the data: a wrong one would find nothing installed
+  const std::string library = std::string("/opt/testbed/") + INSTALL_LIBDIR + "/libsite_testbed.so";
+  EXPECT_EQ(tb::detail::installed_data_dir(library), std::string("/opt/testbed/") + INSTALL_DATADIR + "/mujoco_site_testbed");
+}
+
 TEST(Paths, FallsBackToTheSourceData)
 {
   EXPECT_EQ(tb::detail::resolve_data_dir(nullptr, "/nonexistent/share/mujoco_site_testbed", SOURCE_DATA),
@@ -101,6 +116,30 @@ TEST(Paths, PatternFromTheBuildOtherwise)
   ScopedEnv env("SITE_TESTBED_DATA", dir.path.string());
   EXPECT_EQ(tb::pattern_path(), std::string(BUILD_PATTERN));
   EXPECT_TRUE(fs::exists(tb::pattern_path()));
+}
+
+TEST(Paths, PatternFromTheInstallWhenTheDataDirectoryHasNone)
+{
+  // SITE_TESTBED_DATA pointing at a copy of the source data (no lidar/) keeps the installed pattern
+  TempDir data("data_no_lidar"), installed("installed_lidar");
+  fs::create_directories(installed.path / "lidar");
+  std::ofstream(installed.path / "lidar" / "mid360.bin") << "x";
+  EXPECT_EQ(fs::path(tb::detail::resolve_pattern(data.path.string(), installed.path.string(), "/nonexistent/mid360.bin")),
+            installed.path / "lidar" / "mid360.bin");
+}
+
+TEST(Paths, AMissingPatternNamesWhereItLooked)
+{
+  TempDir data("data_none");
+  try {
+    tb::detail::resolve_pattern(data.path.string(), "/nonexistent/installed", "/nonexistent/build/mid360.bin");
+    FAIL() << "no exception";
+  } catch (const std::runtime_error & e) {
+    const std::string what = e.what();
+    EXPECT_NE(what.find(data.path.string()), std::string::npos) << what;
+    EXPECT_NE(what.find("/nonexistent/installed"), std::string::npos) << what;
+    EXPECT_NE(what.find("/nonexistent/build/mid360.bin"), std::string::npos) << what;
+  }
 }
 
 TEST(Paths, ProfilePathsAreRelativeToTheProfile)

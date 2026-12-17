@@ -19,7 +19,7 @@ constexpr size_t kMaxFrameBytes = 64u << 20;  // 64 MiB: decode throws above it
 enum class FrameType : uint16_t
 {
   Hello = 1,    // the session or log header
-  Control = 2,  // a client's command (demo server)
+  Control = 2,  // a client's command (a live stream)
   Event = 3,    // goal_reached, failed, contact, timeout, fallback
   State = 10,   // the plant's state each control cycle
   Plans = 11,   // a planner's trajectories
