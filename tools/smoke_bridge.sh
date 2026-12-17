@@ -34,18 +34,18 @@ fail() {
 trap stop_launch EXIT
 
 # a lidar scan with points (the bridge is up and stepping)
-WIDTH=$(timeout 60 ros2 topic echo --once --field width /livox/lidar sensor_msgs/msg/PointCloud2 2>/dev/null | head -n 1)
+WIDTH=$(timeout 60 ros2 topic echo --no-lost-messages --once --field width /livox/lidar sensor_msgs/msg/PointCloud2 2>/dev/null | head -n 1)
 [[ "$WIDTH" =~ ^[0-9]+$ ]] && (( WIDTH > 1000 )) || fail "no /livox/lidar scan with more than 1000 points (got '$WIDTH')"
 echo "smoke_bridge: a scan of $WIDTH points"
 
-# the clock advances (seconds and nanoseconds: a slow machine may run the simulation slower than real time; each
-# `ros2 topic echo` gets 30 s, as a slow machine's discovery can take more than 10)
-clock_now() {  # the sim time in seconds; CSV lines only (a slow discovery may print warnings first)
-  timeout 30 ros2 topic echo --once --csv --field clock /clock rosgraph_msgs/msg/Clock 2>/dev/null \
+# the clock advances (seconds and nanoseconds: a slow machine may run the simulation slower than real time). Each
+# `ros2 topic echo` gets 30 s and only its value lines count (the CLI may print notices, such as a lost message, first).
+clock_now() {  # the sim time in seconds
+  timeout 30 ros2 topic echo --no-lost-messages --once --csv --field clock /clock rosgraph_msgs/msg/Clock 2>/dev/null \
     | grep -E '^[0-9]+,[0-9]+$' | head -n 1 | awk -F, '{printf "%.3f", $1 + $2 / 1e9}'
 }
 T0=$(clock_now)
-[ -n "$T0" ] || T0=$(clock_now)  # a slow machine's first CLI call may miss the timeout
+[ -n "$T0" ] || T0=$(clock_now)  # one more try
 sleep 2
 T1=$(clock_now)
 python3 -c "import sys; sys.exit(0 if float('$T1' or 0) > float('$T0' or 0) > 0 else 1)" 2>/dev/null \
@@ -53,20 +53,20 @@ python3 -c "import sys; sys.exit(0 if float('$T1' or 0) > float('$T0' or 0) > 0 
 echo "smoke_bridge: the clock runs ($T0 s -> $T1 s)"
 
 # the workers (an empty array on scenarios without any)
-timeout 30 ros2 topic echo --once /scenario/movers geometry_msgs/msg/PoseArray > /dev/null || fail "no /scenario/movers"
+timeout 30 ros2 topic echo --no-lost-messages --once /scenario/movers geometry_msgs/msg/PoseArray > /dev/null || fail "no /scenario/movers"
 echo "smoke_bridge: /scenario/movers published"
 
 # the arm controller active
 for _ in $(seq 60); do
-  ros2 control list_controllers 2>/dev/null | grep -E '^arm_controller.*active' > /dev/null && break
+  timeout 15 ros2 control list_controllers 2>/dev/null | grep -E '^arm_controller.*active' > /dev/null && break
   sleep 1
 done
-ros2 control list_controllers 2>/dev/null | grep -E '^arm_controller.*active' > /dev/null || fail "arm_controller is not active"
+timeout 15 ros2 control list_controllers 2>/dev/null | grep -E '^arm_controller.*active' > /dev/null || fail "arm_controller is not active"
 echo "smoke_bridge: arm_controller active"
 
 # the arm follows a 2 s goal: the shoulder pan 0.2 rad from where it is
 JOINTS="[shoulder_pan_joint, shoulder_lift_joint, elbow_joint, wrist_1_joint, wrist_2_joint, wrist_3_joint]"
-POSITIONS=$(timeout 30 ros2 topic echo --once --csv --field position /joint_states sensor_msgs/msg/JointState 2>/dev/null \
+POSITIONS=$(timeout 30 ros2 topic echo --no-lost-messages --once --csv --field position /joint_states sensor_msgs/msg/JointState 2>/dev/null \
   | grep -m 1 "array('d'" | python3 -c '
 import re, sys
 # /joint_states: the four wheels, then the six arm joints in the profile order
@@ -83,7 +83,7 @@ echo "smoke_bridge: the arm followed a goal"
 
 # /cmd_vel moves the base
 position() {  # the base's x and y from /odom; CSV lines only
-  timeout 30 ros2 topic echo --once --csv --field pose.pose.position /odom nav_msgs/msg/Odometry 2>/dev/null \
+  timeout 30 ros2 topic echo --no-lost-messages --once --csv --field pose.pose.position /odom nav_msgs/msg/Odometry 2>/dev/null \
     | grep -E '^-?[0-9.e+-]+,-?[0-9.e+-]+,-?[0-9.e+-]+$' | head -n 1 | awk -F, '{print $1, $2}'
 }
 read -r X0 Y0 <<< "$(position)"
@@ -94,6 +94,7 @@ MOVED=0
 for _ in $(seq 20); do  # until the base has moved 0.3 m, at most 20 s of wall time
   sleep 1
   read -r X1 Y1 <<< "$(position)"
+  [ -n "$X1" ] || continue  # a failed read is no motion
   MOVED=$(python3 -c "import math; print(f'{math.hypot($X1 - $X0, $Y1 - $Y0):.3f}')" 2>/dev/null) || MOVED=0
   python3 -c "import sys; sys.exit(0 if $MOVED > 0.3 else 1)" && break
 done

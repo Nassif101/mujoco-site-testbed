@@ -17,8 +17,8 @@ scenarios:
     - [3.0, -8.5, -0.523599]
     timeout_s: 120
   v2_door_130_nav:
-    description: Along the spine and the forecourt, through the 1.30 m door A and up corridor C1 to its north end; the carried
-      panel is 1.24 m wide.
+    description: Along the spine and the forecourt, through the 1.30 m door A and up corridor C1 to its north end; the robot
+      carrying its panel is 1.24 m wide.
     start: [0.0, 0.0, 0.0]
     arm_pose: carry
     goals:

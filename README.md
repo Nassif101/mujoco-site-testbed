@@ -18,8 +18,8 @@ Use it from C++ without ROS (fast, repeatable runs), or through ROS 2 as a robot
   - *Ideal*: the base and the arm follow the command exactly; contacts are detected but do not push.
   - *Realistic*: the base stands on its wheels on the ground (friction, a skid-steer controller's limiter, a
     0.5 s watchdog). The arm follows a joint trajectory through position servos with MuJoCo's inverse-dynamics
-    feedforward. The command and state delays come from the robot profile. A planar base with a calibrated drive model
-    is also available.
+    feedforward. The command and state delays come from the robot profile. A planar base is also available, with a
+    drive model (lag, slip, a skid map) that can be fitted to recordings.
 
   Physics runs at 2 ms with MuJoCo's `implicitfast` integrator.
 - **The site.** A 53 × 40 m construction site of 604 boxes: a building with rooms, corridors and 1.05 m and
@@ -45,7 +45,9 @@ Use it from C++ without ROS (fast, repeatable runs), or through ROS 2 as a robot
   - contacts, counted in every physics substep;
   - self-clearance;
   - each worker's clearance to the robot and to the panel.
-- **Run logs.** A compact binary log of frames (state, scans, events) for replay and rendering.
+- **Run logs.** A compact binary format for a run's frames (state, scans, events), with its writer and reader
+  ([run_log.hpp](include/site_testbed/run_log.hpp), [frames.hpp](include/site_testbed/frames.hpp)), for tools that
+  record runs and play them back.
 - **Tools.**
   - `testbed_replay`: drives the robot open loop from recorded or scripted commands.
   - `testbed_export_model`: writes a scenario as one MJCF file for MuJoCo's `simulate`.
@@ -56,15 +58,16 @@ Use it from C++ without ROS (fast, repeatable runs), or through ROS 2 as a robot
 Linux (x86-64 or aarch64), CMake 3.24 or newer, and a C++17 compiler:
 
 ```bash
-sudo apt-get install cmake g++ libeigen3-dev libyaml-cpp-dev nlohmann-json3-dev zlib1g-dev \
+sudo apt-get install cmake g++ libeigen3-dev libyaml-cpp-dev nlohmann-json3-dev zlib1g-dev libgtest-dev \
   python3-yaml python3-numpy python3-pytest        # the last three only for the generator tests
 git clone https://github.com/Nassif101/mujoco-site-testbed && cd mujoco-site-testbed
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release     # downloads MuJoCo 4.2.0 and the Mid-360 scan pattern
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSITE_TESTBED_ROS=OFF   # downloads MuJoCo 4.2.0 and the scan pattern
 cmake --build build -j
 ctest --test-dir build
 ```
 
-On other systems, point `MUJOCO_ROOT` at a MuJoCo 4.2.0 install.
+`-DSITE_TESTBED_ROS=OFF` leaves the bridge out even when ROS 2 is sourced. On other systems, set `MUJOCO_ROOT` to a
+MuJoCo 4.2.0 prefix holding `include/mujoco/` and `lib/` (only Linux is tested).
 
 Drive the robot across the delivery yard (`v2_open_yard_nav`) at 0.5 m/s, open loop:
 
@@ -75,11 +78,12 @@ Drive the robot across the delivery yard (`v2_open_yard_nav`) at 0.5 m/s, open l
 `out.json` holds the base pose, its velocities and the arm joints every 0.1 s, the contacts and the workers' status.
 The replay's input and output are described in [include/site_testbed/replay.hpp](include/site_testbed/replay.hpp).
 
-Open a scenario in MuJoCo's viewer: the export carries a keyframe `start` with the robot at the scenario's start.
+Open a scenario in MuJoCo's viewer. The export carries a keyframe `start` with the robot at the scenario's start: in
+`simulate`'s Simulation panel, choose Key 0 and press Load key.
 
 ```bash
 ./build/testbed_export_model showcase_nav showcase.xml
-build/_deps/mujoco_release-src/bin/simulate showcase.xml          # then Load key: start
+build/_deps/mujoco_release-src/bin/simulate showcase.xml
 ```
 
 From your own C++ code:
@@ -126,7 +130,8 @@ rosdep install --from-paths src --ignore-src -y
 colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release
 source install/setup.bash
 ros2 launch mujoco_site_testbed testbed.launch.py scenario:=showcase_nav
-ros2 run teleop_twist_keyboard teleop_twist_keyboard   # drive the base (another terminal)
+sudo apt-get install ros-jazzy-teleop-twist-keyboard   # to drive the base from the keyboard, in another terminal:
+ros2 run teleop_twist_keyboard teleop_twist_keyboard
 ```
 
 ![RViz: the robot, the lidar's points coloured by height, the site, and an obstacle missing from the map (red)](docs/rviz.png)
@@ -142,7 +147,8 @@ The launch file takes the following arguments:
 | `rviz` | `true` | starts RViz |
 | `run_dir` | empty | when set, the ground truth of the run goes to `plant_truth.json` there |
 
-`tools/smoke_bridge.sh` launches the bridge without RViz and checks every interface. The launch file takes the URDF,
+`tools/smoke_bridge.sh` launches the bridge without RViz and checks the clock, a scan, the workers, the arm controller
+with a goal, and that `/cmd_vel` moves the base. The launch file takes the URDF,
 the meshes and the controller settings from the package's share directory; `SITE_TESTBED_DATA` changes only what the
 bridge's plant reads.
 
@@ -151,7 +157,7 @@ bridge's plant reads.
 | `/clock` | `rosgraph_msgs/Clock` | 100 Hz | simulation time; the bridge is the clock |
 | `/odom`, `/tf` | `nav_msgs/Odometry`, `odom → base_footprint` | 50 Hz | the base's ground truth |
 | `/joint_states` | `sensor_msgs/JointState` | 50 Hz | the four wheels, then the six arm joints |
-| `/livox/lidar` | `sensor_msgs/PointCloud2` | 10 Hz | `livox_frame`, one slot per ray (x, y, z, intensity; misses all zero) |
+| `/livox/lidar` | `sensor_msgs/PointCloud2` | 10 Hz | `livox_frame`, one slot per ray (x, y, z, and intensity 0; misses all zero) |
 | `/scenario/movers` | `geometry_msgs/PoseArray` | 20 Hz | the workers' box centres in `map`, sorted by name |
 | `/testbed/boxes` | `visualization_msgs/MarkerArray` | once, latched | the site (grey), obstacles on the map (orange) and off it (red) |
 | `/cmd_vel` (subscribed) | `geometry_msgs/Twist` | | the base's command; the base brakes 0.5 s after the last one |
@@ -180,6 +186,17 @@ v2_unknown_pallet_nav:
 
 The catalog's header documents every key. The loader rejects unknown or repeated keys and values the plant cannot run
 with, and its error names the file, the scenario and the key.
+
+### The site and the names
+
+![The site from above, with the names the scenarios use](docs/site.png)
+
+The scenarios' descriptions name places on this plan: the spine (the main road from the gate), the walkways W1 and W2
+that cross it, the building's doors A (1.30 m) and B (1.05 m), its corridor C1, hallway H, rooms R1 and R4, store S
+and east bay, the scaffold tunnel with its H1 ledger at 1.42 m, the laydown yard, the delivery yard with its skip, the
+yard store and the services corridor. In the scenario names, `v2_` marks this site and `_nav` a drive to a goal; the
+`e3_` scenarios are two series that tighten one dimension in four steps: a beam's height (`e3_beam_*`, 1.25 to
+1.19 m) and a gap's width (`e3_gap_*`, 0.60 to 0.42 m), each straight ahead and after a turn.
 
 ## The robot's data
 

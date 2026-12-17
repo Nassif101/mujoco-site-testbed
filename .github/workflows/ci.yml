@@ -13,6 +13,7 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]  # x86-64 and aarch64
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
@@ -56,6 +57,7 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     container: public.ecr.aws/docker/library/ros:jazzy  # Docker Hub rate-limits shared runners
     defaults:
       run:
