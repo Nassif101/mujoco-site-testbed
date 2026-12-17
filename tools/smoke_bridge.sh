@@ -38,15 +38,17 @@ WIDTH=$(timeout 60 ros2 topic echo --once --field width /livox/lidar sensor_msgs
 [[ "$WIDTH" =~ ^[0-9]+$ ]] && (( WIDTH > 1000 )) || fail "no /livox/lidar scan with more than 1000 points (got '$WIDTH')"
 echo "smoke_bridge: a scan of $WIDTH points"
 
-# the clock advances (seconds and nanoseconds: a slow machine may run the simulation slower than real time)
+# the clock advances (seconds and nanoseconds: a slow machine may run the simulation slower than real time; each
+# `ros2 topic echo` gets 30 s, as a slow machine's discovery can take more than 10)
 clock_now() {
-  timeout 10 ros2 topic echo --once /clock rosgraph_msgs/msg/Clock 2>/dev/null | python3 -c '
+  timeout 30 ros2 topic echo --once /clock rosgraph_msgs/msg/Clock 2>/dev/null | python3 -c '
 import sys, yaml
 c = yaml.safe_load(sys.stdin.read().split("---")[0])["clock"]
 t = c["sec"] + c["nanosec"] * 1e-9
 print(f"{t:.3f}")'
 }
 T0=$(clock_now)
+[ -n "$T0" ] || T0=$(clock_now)  # a slow machine's first CLI call may miss the timeout
 sleep 2
 T1=$(clock_now)
 python3 -c "import sys; sys.exit(0 if float('$T1' or 0) > float('$T0' or 0) > 0 else 1)" 2>/dev/null \
@@ -54,7 +56,7 @@ python3 -c "import sys; sys.exit(0 if float('$T1' or 0) > float('$T0' or 0) > 0 
 echo "smoke_bridge: the clock runs ($T0 s -> $T1 s)"
 
 # the workers (an empty array on scenarios without any)
-timeout 10 ros2 topic echo --once /scenario/movers geometry_msgs/msg/PoseArray > /dev/null || fail "no /scenario/movers"
+timeout 30 ros2 topic echo --once /scenario/movers geometry_msgs/msg/PoseArray > /dev/null || fail "no /scenario/movers"
 echo "smoke_bridge: /scenario/movers published"
 
 # the arm controller active
@@ -67,7 +69,7 @@ echo "smoke_bridge: arm_controller active"
 
 # the arm follows a 2 s goal: the shoulder pan 0.2 rad from where it is
 JOINTS="[shoulder_pan_joint, shoulder_lift_joint, elbow_joint, wrist_1_joint, wrist_2_joint, wrist_3_joint]"
-POSITIONS=$(timeout 10 ros2 topic echo --once /joint_states sensor_msgs/msg/JointState 2>/dev/null | python3 -c '
+POSITIONS=$(timeout 30 ros2 topic echo --once /joint_states sensor_msgs/msg/JointState 2>/dev/null | python3 -c '
 import sys, yaml
 msg = yaml.safe_load(sys.stdin.read().split("---")[0])
 arm = dict(zip(msg["name"], msg["position"]))
@@ -83,7 +85,7 @@ echo "smoke_bridge: the arm followed a goal"
 
 # /cmd_vel moves the base
 position() {
-  timeout 10 ros2 topic echo --once /odom nav_msgs/msg/Odometry 2>/dev/null | python3 -c '
+  timeout 30 ros2 topic echo --once /odom nav_msgs/msg/Odometry 2>/dev/null | python3 -c '
 import sys, yaml
 p = yaml.safe_load(sys.stdin.read().split("---")[0])["pose"]["pose"]["position"]
 print(p["x"], p["y"])'
