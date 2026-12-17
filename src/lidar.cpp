@@ -81,7 +81,7 @@ void Lidar::attach(const mjModel * m, const mjData * d, uint64_t seed, double t)
 void Lidar::advance(const mjModel * m, mjData * d, double t, const AcquisitionState & robot)
 {
   if (!impl_->lidar) throw std::logic_error("Lidar: advance before attach");
-  impl_->robots[t] = robot;
+  impl_->robots.try_emplace(t, robot);  // only the first call at a time can cast at it
   impl_->lidar->advance(m, d, t);
   while (auto scan = impl_->lidar->take_scan()) {
     PlantScan out;

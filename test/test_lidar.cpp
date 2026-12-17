@@ -117,7 +117,7 @@ double ray_box(const Eigen::Vector3d & o, const Eigen::Vector3d & dir, const Eig
 }
 }  // namespace
 
-// G4: every ray of a scan against the exact nearest world hit (static boxes and the ground plane). A ray with a point:
+// Every ray of a scan against the exact nearest world hit (static boxes and the ground plane). A ray with a point:
 // its range equals the exact one within 1e-6 m plus one float ulp of the stored point (MuJoCo's distance is double,
 // PlantScan keeps float points), same geom; on the robot or panel, nothing in the world is nearer. A ray without a point:
 // the exact world hit lies outside (0.1, 70) m, or the robot occludes it below the minimum range.
@@ -382,6 +382,28 @@ TEST(Lidar, SweepBatchesRecordTheirTimeSensorPoseAndRobotConfiguration)
       ASSERT_EQ(scan->ray[i] / 400, static_cast<int>(k)) << "a return outside its batch";
   }
   EXPECT_EQ(next, static_cast<int>(scan->points.size()));
+}
+
+TEST(Lidar, ASecondCallAtTheSameTimeKeepsTheFirstConfiguration)
+{
+  // a caller may advance twice at one time (a paused loop): the second call casts nothing, so the batch cast by the
+  // first keeps the first call's configuration. Mutant: the configuration of the latest call at that time
+  const auto p = profile();
+  Model model(p, p.poses.at("carry"));
+  tb::Lidar lidar(params(), tb::pattern_path(), tb::ScanMode::Sweep);
+  lidar.attach(model.m, model.d, 1);
+  for (int k = 1; k <= 50; ++k) {
+    tb::AcquisitionState first, second;
+    first.known = second.known = true;
+    first.x = k;
+    second.x = k + 1000.0;
+    lidar.advance(model.m, model.d, k * 0.002, first);
+    lidar.advance(model.m, model.d, k * 0.002, second);
+  }
+  const auto scan = lidar.take_scan();
+  ASSERT_TRUE(scan.has_value());
+  ASSERT_EQ(scan->batches.size(), 50u);
+  for (size_t k = 0; k < scan->batches.size(); ++k) EXPECT_EQ(scan->batches[k].robot.x, static_cast<double>(k + 1)) << k;
 }
 
 TEST(Lidar, BatchPosesPutReturnsOnTheSurfaceTheyHitWhileTheBaseTurns)
