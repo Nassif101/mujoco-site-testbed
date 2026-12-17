@@ -10,6 +10,9 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(GNUInstallDirs)
 include(cmake/Dependencies.cmake)
+# The ROS 2 bridge, when built in a sourced ROS 2 workspace (colcon); a plain CMake build leaves it out.
+find_package(ament_cmake QUIET)
+option(SITE_TESTBED_ROS "Build the ROS 2 bridge (needs a sourced ROS 2 Jazzy)" ${ament_cmake_FOUND})
 
 # MuJoCo's library, headers and license install with the package when mujoco-livox-mid360 downloaded the release; a
 # MuJoCo from MUJOCO_ROOT or from a parent project's mujoco::mujoco stays where it is (its RPATH is kept instead).
@@ -135,4 +138,8 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
   else()
     message(STATUS "mujoco_site_testbed: no Python 3 with pytest, PyYAML and NumPy: the generator tests are skipped")
   endif()
+endif()
+
+if(SITE_TESTBED_ROS)
+  include(cmake/Ros.cmake)
 endif()

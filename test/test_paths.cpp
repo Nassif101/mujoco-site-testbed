@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
+#include <iterator>
 #include <string>
 
 #include <unistd.h>
@@ -95,10 +96,17 @@ TEST(Paths, FallsBackToTheSourceData)
             std::string(SOURCE_DATA));
 }
 
-TEST(Paths, InABuildTreeTheDataIsTheSourceTree)
+// The data directory holds the source tree's data: the source tree itself (a build tree's library) or an installed
+// copy (an installed library, e.g. a colcon test environment).
+TEST(Paths, TheDataDirectoryHoldsTheSourceData)
 {
   if (std::getenv("SITE_TESTBED_DATA")) GTEST_SKIP() << "SITE_TESTBED_DATA is set";
-  EXPECT_EQ(fs::canonical(tb::data_dir()), fs::canonical(SOURCE_DATA));
+  const fs::path dir = tb::data_dir();
+  for (const char * file : {"robot/profile.yaml", "sites/construction_site_v2/site.xml", "scenarios/catalog.yaml"}) {
+    std::ifstream a(dir / file), b(fs::path(SOURCE_DATA) / file);
+    ASSERT_TRUE(a.good()) << dir / file;
+    EXPECT_EQ(std::string(std::istreambuf_iterator<char>(a), {}), std::string(std::istreambuf_iterator<char>(b), {})) << file;
+  }
 }
 
 TEST(Paths, PatternFromTheDataDirectoryWhenItHasOne)
@@ -110,12 +118,14 @@ TEST(Paths, PatternFromTheDataDirectoryWhenItHasOne)
   EXPECT_EQ(fs::path(tb::pattern_path()), dir.path / "lidar" / "mid360.bin");
 }
 
-TEST(Paths, PatternFromTheBuildOtherwise)
+TEST(Paths, PatternFromTheInstallOrTheBuildOtherwise)
 {
+  // a data directory without lidar/: the installed pattern beside the library, or the build's (the same bytes)
   TempDir dir("no_pattern");
   ScopedEnv env("SITE_TESTBED_DATA", dir.path.string());
-  EXPECT_EQ(tb::pattern_path(), std::string(BUILD_PATTERN));
-  EXPECT_TRUE(fs::exists(tb::pattern_path()));
+  std::ifstream found(tb::pattern_path(), std::ios::binary), built(BUILD_PATTERN, std::ios::binary);
+  ASSERT_TRUE(found.good()) << tb::pattern_path();
+  EXPECT_EQ(std::string(std::istreambuf_iterator<char>(found), {}), std::string(std::istreambuf_iterator<char>(built), {}));
 }
 
 TEST(Paths, PatternFromTheInstallWhenTheDataDirectoryHasNone)

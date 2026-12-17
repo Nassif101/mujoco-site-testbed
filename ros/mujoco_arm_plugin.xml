@@ -1,0 +1,5 @@
+<library path="site_testbed_arm_system">
+  <class name="site_testbed_ros/MujocoArmSystem" type="site_testbed_ros::MujocoArmSystem" base_class_type="hardware_interface::SystemInterface">
+    <description>The arm on the MuJoCo plant inside the bridge's process.</description>
+  </class>
+</library>
