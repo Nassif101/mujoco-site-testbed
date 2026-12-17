@@ -31,6 +31,8 @@ public:
   bool base_at_rest() const;
   std::optional<PlantScan> scan();   // the next finished lidar scan (RunOptions::lidar), else nullopt
   const RobotProfile & profile() const;
+  // Ideal: the arm takes joint velocities (PlantCommand::arm.joint_velocity); realistic: trajectories or targets.
+  PlantMode mode() const;
   void step(const PlantCommand & command, double dt);  // the plant advances by dt (s) under `command`
   const PlantCommand & last_command() const { return last_; }
 
@@ -45,7 +47,8 @@ class Controller
 public:
   virtual ~Controller() = default;
   virtual std::string name() const = 0;
-  // Before the first cycle, with the robot at the scenario's start.
+  // Before the first cycle, with the robot at the scenario's start. The scenario has everything, also the obstacles the
+  // robot's map lacks and the workers' paths: a controller that plays fair plans on known_boxes(scenario).
   virtual void start(const Scenario & scenario, SimRobot & robot) = 0;
   // One cycle: reads the robot and steps it. False: the controller has finished. A cycle that does not step the robot
   // lets the runner step it 0.02 s under the last command with a zero twist.
@@ -59,7 +62,8 @@ struct RunOptions
   uint64_t seed = 1;              // the start's perturbation and the plant's noise
   PlantMode mode = PlantMode::Realistic;
   bool perturb_start = true, lidar = false;
-  // A goal is reached with the true base pose within these of it and the base at rest.
+  // A goal is reached with the true base pose within these of it and the base at rest (its true twist below the
+  // profile's rest thresholds).
   double goal_xy_m = 0.15, goal_yaw_rad = 0.15;
   double time_limit_s = 0.0;  // 0: the scenario's timeout per goal, plus 10 s
   std::string out_dir;        // summary.json and run.mmlog there; empty: neither
@@ -70,7 +74,8 @@ struct GoalResult
   bool reached = false;
   double time_s = std::numeric_limits<double>::quiet_NaN();  // when it was reached (the plant's clock)
   // Over the steps while it was the goal: the smallest true distance between the robot and the world, and the steps
-  // with a contact (a wheel on the ground is none).
+  // with a contact (a wheel on the ground is none). The distance is measured up to 2 m: infinity (null in
+  // summary.json) when nothing came that close.
   double min_clearance_m = std::numeric_limits<double>::infinity();
   long contact_steps = 0;
 };
@@ -86,6 +91,9 @@ struct WorkerResult
 struct RunResult
 {
   std::vector<GoalResult> goals;  // one per scenario goal
+  // Over every step of the run, after the last goal too: as GoalResult's
+  double min_clearance_m = std::numeric_limits<double>::infinity();
+  long contact_steps = 0;
   std::vector<WorkerResult> workers;
   std::string end;  // "finished" (the controller's), "time limit", or "error: " and the reason
 };

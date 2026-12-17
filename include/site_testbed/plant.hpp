@@ -88,6 +88,7 @@ public:
   const mjModel * model() const { return m_; }
   const mjData * data() const { return d_; }
   const RobotProfile & profile() const { return profile_; }
+  PlantMode mode() const { return mode_; }
 
 private:
   void substep(const Eigen::Vector2d & u, const Vec6 & qd);

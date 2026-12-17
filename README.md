@@ -22,7 +22,7 @@ Use it from C++ without ROS (fast, repeatable runs), or through ROS 2 as a robot
     drive model (lag, slip, a skid map) that can be fitted to recordings.
 
   Physics runs at 2 ms with MuJoCo's `implicitfast` integrator.
-- **The site.** A 53 × 40 m construction site of 604 boxes: a building with rooms, corridors and 1.05 m and
+- **The site.** A 50 × 40 m construction site of 604 boxes: a building with rooms, corridors and 1.05 m and
   1.30 m doors, a scaffold tunnel under a 1.42 m ledger, a yard store, a laydown chicane and a services corridor
   ([data/sites/](data/sites/construction_site_v2/boxes.yaml)). A generator turns any boxes file into a site
   model. The site's 2D occupancy map for a navigation stack
@@ -31,6 +31,7 @@ Use it from C++ without ROS (fast, repeatable runs), or through ROS 2 as a robot
   ([data/scenarios/catalog.yaml](data/scenarios/catalog.yaml)). Each has a start, goals, and obstacles added
   to the site, and some have moving workers. They include:
   - doors narrower than the carried panel;
+  - a narrow gap between braces raised above the base;
   - low beams the panel must pass under;
   - beams and boards tilted across a lane;
   - obstacles missing from the robot's map;
@@ -257,10 +258,11 @@ with, and its error names the file, the scenario and the key.
 
 ![The site from above, with the names the scenarios use](docs/site.png)
 
-The scenarios' descriptions name places on this plan: the spine (the main road from the gate), the walkways W1 and W2
-that cross it, the building's doors A (1.30 m) and B (1.05 m), its corridor C1, hallway H, rooms R1 and R4, store S
-and east bay, the scaffold tunnel with its H1 ledger at 1.42 m, the laydown yard, the delivery yard with its skip, the
-yard store and the services corridor. In the scenario names, `v2_` marks this site and `_nav` a drive to a goal.
+The plan names the site's places: the spine (the main road from the gate), the walkways W1 and W2 that cross it, the
+building's doors A (1.30 m) and B (1.05 m), its corridor C1, hallway H, rooms R1 and R4, store S and east bay, the
+scaffold tunnel with its H1 ledger at 1.42 m, the laydown yard, the delivery yard with its skip, the yard store and
+the services corridor. The scenarios' descriptions use these names. In the scenario names, `_nav` marks a drive to a
+goal.
 
 ### Your own site and scenarios
 

@@ -38,7 +38,15 @@ std::string site_checksum(const Plant & plant)
 json pose_json(const Pose2 & p) { return {p.x, p.y, p.yaw}; }
 
 // The run's header: the scenario's world beyond the site, the start and the goals.
-json hello(const Scenario & s, const RunOptions & o, const std::string & controller, const Pose2 & start,
+// What reproduces a run besides the controller.
+json run_options(const RunOptions & o, const std::string & catalog, double limit)
+{
+  return {{"catalog", catalog}, {"seed", o.seed}, {"mode", o.mode == PlantMode::Realistic ? "realistic" : "ideal"},
+          {"perturb_start", o.perturb_start}, {"lidar", o.lidar}, {"goal_xy_m", o.goal_xy_m},
+          {"goal_yaw_rad", o.goal_yaw_rad}, {"time_limit_s", limit}};
+}
+
+json hello(const Scenario & s, const json & options, const std::string & controller, const Pose2 & start,
            const std::string & checksum)
 {
   json boxes = json::array(), movers = json::array(), goals = json::array();
@@ -50,11 +58,11 @@ json hello(const Scenario & s, const RunOptions & o, const std::string & control
   }
   for (const MoverSpec & m : s.movers) movers.push_back({{"name", m.name}, {"size", {m.size.x(), m.size.y(), m.size.z()}}});
   for (const Pose2 & g : s.goals) goals.push_back(pose_json(g));
-  return {{"schema", kSchemaVersion}, {"scenario", s.name}, {"site", s.site}, {"site_checksum", checksum},
-          {"seed", o.seed}, {"mode", o.mode == PlantMode::Realistic ? "realistic" : "ideal"},
-          {"controller", controller}, {"start", pose_json(start)}, {"goals", goals}, {"boxes", boxes},
-          {"movers", movers},
-          {"layout", "true x y yaw q; measured x y yaw q; measured v omega qd"}};
+  json out = {{"schema", kSchemaVersion}, {"scenario", s.name}, {"site", s.site}, {"site_checksum", checksum},
+              {"controller", controller}, {"start", pose_json(start)}, {"goals", goals}, {"boxes", boxes},
+              {"movers", movers}, {"layout", "true x y yaw q; measured x y yaw q; measured v omega qd"}};
+  out.update(options);
+  return out;
 }
 }  // namespace
 
@@ -64,6 +72,7 @@ const PlantState & SimRobot::state() const { return plant_.state(); }
 bool SimRobot::base_at_rest() const { return plant_.base_at_rest(); }
 std::optional<PlantScan> SimRobot::scan() { return plant_.scan(); }
 const RobotProfile & SimRobot::profile() const { return plant_.profile(); }
+PlantMode SimRobot::mode() const { return plant_.mode(); }
 
 void SimRobot::step(const PlantCommand & command, double dt)
 {
@@ -96,6 +105,7 @@ RunResult run_scenario(const RunOptions & o, Controller & controller)
   const double limit = o.time_limit_s > 0.0 ? o.time_limit_s
                                             : s.timeout_s * static_cast<double>(std::max<std::size_t>(1, s.goals.size())) + 10.0;
   const std::string checksum = site_checksum(plant);
+  const json options = run_options(o, catalog.path(), limit);
 
   RunResult result;
   result.goals.resize(s.goals.size());
@@ -103,21 +113,25 @@ RunResult run_scenario(const RunOptions & o, Controller & controller)
   std::unique_ptr<RunLogWriter> log;
   if (!o.out_dir.empty()) {
     std::filesystem::create_directories(o.out_dir);
-    log = std::make_unique<RunLogWriter>(o.out_dir + "/run.mmlog", hello(s, o, controller.name(), start, checksum));
+    log = std::make_unique<RunLogWriter>(o.out_dir + "/run.mmlog", hello(s, options, controller.name(), start, checksum));
   }
 
-  // After every step: the ground truth, summed into the goal of the moment; the workers' distances; a State frame.
+  // After every step: the ground truth, summed into the run and the goal of the moment; the workers' distances; a
+  // State frame.
   std::size_t goal = 0;
   const auto observe = [&]() {
     const GroundTruth truth = plant.ground_truth();
     const PlantState & now = plant.true_state();
+    result.min_clearance_m = std::min(result.min_clearance_m, truth.min_clearance_m);
+    if (!truth.contacts.empty()) ++result.contact_steps;
     if (goal < result.goals.size()) {
       GoalResult & g = result.goals[goal];
       g.min_clearance_m = std::min(g.min_clearance_m, truth.min_clearance_m);
       if (!truth.contacts.empty()) ++g.contact_steps;
       const Pose2 & target = s.goals[goal];
       if (std::hypot(now.base.x - target.x, now.base.y - target.y) <= o.goal_xy_m &&
-          std::abs(std::remainder(now.base.yaw - target.yaw, 2.0 * M_PI)) <= o.goal_yaw_rad && plant.base_at_rest()) {
+          std::abs(std::remainder(now.base.yaw - target.yaw, 2.0 * M_PI)) <= o.goal_yaw_rad &&
+          std::abs(now.v) < profile.rest_linear_mps && std::abs(now.omega) < profile.rest_yaw_radps) {
         g.reached = true;
         g.time_s = now.t;
         ++goal;
@@ -164,10 +178,10 @@ RunResult run_scenario(const RunOptions & o, Controller & controller)
         break;
       }
       if (robot.time() <= before) {  // a cycle that took no step: the robot still moves on in time
-        PlantCommand idle = robot.last_command();
+        PlantCommand idle = robot.last_command();  // the arm's trajectory or target in effect stays
         idle.v = idle.omega = 0.0;
         idle.stamp = robot.time();
-        if (o.mode == PlantMode::Ideal) {
+        if (o.mode == PlantMode::Ideal || idle.arm.joint_velocity) {
           idle.arm = ArmReference{};
           idle.arm.joint_velocity = Vec6::Zero();
         }
@@ -177,6 +191,14 @@ RunResult run_scenario(const RunOptions & o, Controller & controller)
   } catch (const std::exception & e) {
     result.end = std::string("error: ") + e.what();
   }
+  json record;
+  try {
+    record = controller.record();
+    if (!record.is_object()) record = json{{"record", record}};
+  } catch (const std::exception & e) {
+    record = json{{"record_error", e.what()}};
+  }
+  record["name"] = controller.name();
 
   if (!o.out_dir.empty()) {
     json goals = json::array(), workers = json::array();
@@ -186,12 +208,10 @@ RunResult run_scenario(const RunOptions & o, Controller & controller)
     for (const WorkerResult & w : result.workers)
       workers.push_back({{"name", w.name}, {"min_robot_m", w.min_robot_m}, {"min_panel_m", w.min_panel_m},
                          {"contact_steps", w.contact_steps}});
-    json record = controller.record();
-    record["name"] = controller.name();
-    const json summary = {{"scenario", s.name}, {"seed", o.seed},
-                          {"mode", o.mode == PlantMode::Realistic ? "realistic" : "ideal"}, {"controller", record},
-                          {"goals", goals}, {"workers", workers}, {"end", result.end}, {"time_s", robot.time()},
-                          {"site_checksum", checksum}};
+    json summary = {{"scenario", s.name}, {"controller", record}, {"goals", goals}, {"workers", workers},
+                    {"min_clearance_m", result.min_clearance_m}, {"contact_steps", result.contact_steps},
+                    {"end", result.end}, {"time_s", robot.time()}, {"site_checksum", checksum}};
+    summary.update(options);
     std::ofstream(o.out_dir + "/summary.json") << summary.dump(2) << "\n";
     log->close();
   }

@@ -23,14 +23,26 @@ namespace
 {
 double wrap(double a) { return std::remainder(a, 2.0 * M_PI); }
 
-// Turns towards each goal in turn, drives to it, turns to its yaw and stops; finished after the last goal, or after
-// `drive_s` of driving towards a goal it cannot reach.
+std::string temp_path(const std::string & name)
+{
+  return (fs::temp_directory_path() / ("site_testbed_runner_" + std::to_string(::getpid()) + "_" + name)).string();
+}
+
+// Turns towards each place in turn (the scenario's goals, or its own `visits`), drives to it, turns to its yaw and
+// stops; finished after the last, or after `drive_s` of driving towards a place it cannot reach.
 class TurnAndDrive : public tb::Controller
 {
 public:
-  explicit TurnAndDrive(double drive_s = 1e9) : drive_s_(drive_s) {}
+  explicit TurnAndDrive(double drive_s = 1e9, std::vector<tb::Pose2> visits = {})
+  : drive_s_(drive_s), visits_(std::move(visits))
+  {
+  }
   std::string name() const override { return "turn_and_drive"; }
-  void start(const tb::Scenario & scenario, tb::SimRobot &) override { goals_ = scenario.goals; }
+  void start(const tb::Scenario & scenario, tb::SimRobot & robot) override
+  {
+    goals_ = visits_.empty() ? scenario.goals : visits_;
+    mode = robot.mode();
+  }
   bool cycle(tb::SimRobot & robot) override
   {
     if (goal_ >= goals_.size()) return false;
@@ -59,17 +71,33 @@ private:
   std::vector<tb::Pose2> goals_;
   std::size_t goal_ = 0;
   double drive_s_, goal_started_ = 0.0;
+  std::vector<tb::Pose2> visits_;
+
+public:
+  tb::PlantMode mode = tb::PlantMode::Realistic;
 };
 
-std::string temp_path(const std::string & name)
+// The open yard with a crate on the way east: `goals` in YAML; a catalog file of its own, removed with the object.
+struct CrateCatalog
 {
-  return (fs::temp_directory_path() / ("site_testbed_runner_" + std::to_string(::getpid()) + "_" + name)).string();
-}
+  explicit CrateCatalog(const std::string & goals) : path(temp_path("crate.yaml"))
+  {
+    std::ofstream(path) << "format: 1\nsite: construction_site_v2\nscenarios:\n  crate:\n"
+                           "    description: the open yard with a crate east of the start\n"
+                           "    start: [-6.0, -3.5, 0.0]\n    arm_pose: carry\n    goals: " << goals << "\n"
+                           "    timeout_s: 30\n"
+                           "    obstacles:\n    - {name: crate, x: -3.0, y: -3.5, size_x: 0.6, size_y: 1.2, height: 0.8}\n";
+  }
+  ~CrateCatalog() { fs::remove(path); }
+  std::string path;
+};
+
 }  // namespace
 
 TEST(Runner, StartPerturbationIsTheSeeds)
 {
-  // std::mt19937_64 and std::uniform_real_distribution in +-1e-3 (libstdc++'s values)
+  // std::mt19937_64 and std::uniform_real_distribution in +-1e-3: libstdc++'s draws as GCC computes them on aarch64
+  // (x86-64, without fused multiply-adds, differs in the last bit of some draws, which the additions here round away)
   const double kSeed1[3] = {-0.0007322467119749345, -0.00072718592726760557, -9.7570192310923672e-05};
   const double kSeed7[3] = {0.00050877060830571599, 0.00089860240578528837, -0.00076517143793096377};
   const tb::Pose2 start{1.0, 2.0, 0.5};
@@ -89,6 +117,7 @@ TEST(Runner, SimpleControllerReachesTheOpenYardGoal)
   o.mode = tb::PlantMode::Ideal;
   TurnAndDrive controller;
   const tb::RunResult r = tb::run_scenario(o, controller);
+  EXPECT_EQ(controller.mode, tb::PlantMode::Ideal) << "the robot's mode, as the controller sees it";
   EXPECT_EQ(r.end, "finished");
   ASSERT_EQ(r.goals.size(), 1u);
   EXPECT_TRUE(r.goals[0].reached);
@@ -138,18 +167,22 @@ private:
 TEST(Runner, ReplayControllerMatchesTestbedReplay)
 {
   const std::vector<std::array<double, 3>> commands = {{0.0, 0.3, 0.0}, {1.0, 0.2, 0.3}, {1.6, 0.0, 0.0}};
-  json input = {{"scenario", "v2_open_yard_nav"}, {"duration_s", 2.0}, {"sample_period_s", 0.02}, {"seed", 3},
+  // a scenario with a worker and a run log: the runner's observation (ground truth, the workers, the frames) changes
+  // nothing the controller sees
+  json input = {{"scenario", "v2_worker_crossing_nav"}, {"duration_s", 2.0}, {"sample_period_s", 0.02}, {"seed", 3},
                 {"base_commands", json::array()}};
   for (const auto & c : commands) input["base_commands"].push_back({c[0], c[1], c[2]});
   const tb::RobotProfile profile = tb::load_profile(tb::data_dir() + "/robot/profile.yaml");
   const json replayed = tb::replay(input, profile, "");
 
   tb::RunOptions o;
-  o.scenario = "v2_open_yard_nav";
+  o.scenario = "v2_worker_crossing_nav";
   o.seed = 3;
   o.perturb_start = false;
+  o.out_dir = temp_path("replay");
   ReplayController controller(commands, 2.0);
   EXPECT_EQ(tb::run_scenario(o, controller).end, "finished");
+  fs::remove_all(o.out_dir);
   ASSERT_EQ(controller.states.size(), replayed["t"].size());
   for (std::size_t i = 0; i < controller.states.size(); ++i) {
     const tb::PlantState & s = controller.states[i];
@@ -165,29 +198,14 @@ TEST(Runner, ReplayControllerMatchesTestbedReplay)
 
 TEST(Runner, ContactsAndClearanceAreSummedPerGoal)
 {
-  // The open yard with a crate: the first goal 1.5 m ahead, short of the crate; the second beyond it, so the drive
-  // there runs into the crate (the controller gives up after 8 s). The realistic plant: its base stops at the crate.
-  const std::string catalog = temp_path("crate.yaml");
-  std::ofstream(catalog) << R"(format: 1
-site: construction_site_v2
-scenarios:
-  crate:
-    description: two goals with a crate between them
-    start: [-6.0, -3.5, 0.0]
-    arm_pose: carry
-    goals:
-    - [-4.5, -3.5, 0.0]
-    - [-1.0, -3.5, 0.0]
-    timeout_s: 30
-    obstacles:
-    - {name: crate, x: -3.0, y: -3.5, size_x: 0.6, size_y: 1.2, height: 0.8}
-)";
+  // the first goal 1.5 m ahead, short of the crate; the second beyond it, so the drive there runs into the crate (the
+  // controller gives up after 8 s). The realistic plant: its base stops at the crate.
+  const CrateCatalog catalog("[[-4.5, -3.5, 0.0], [-1.0, -3.5, 0.0]]");
   tb::RunOptions o;
   o.scenario = "crate";
-  o.catalog = catalog;
+  o.catalog = catalog.path;
   TurnAndDrive controller(8.0);
   const tb::RunResult r = tb::run_scenario(o, controller);
-  fs::remove(catalog);
   ASSERT_EQ(r.goals.size(), 2u);
   EXPECT_TRUE(r.goals[0].reached);
   EXPECT_FALSE(r.goals[1].reached);
@@ -195,6 +213,72 @@ scenarios:
   EXPECT_GT(r.goals[0].min_clearance_m, 0.5);
   EXPECT_GT(r.goals[1].contact_steps, 0) << "the drive into the crate";
   EXPECT_LT(r.goals[1].min_clearance_m, 0.01);
+  EXPECT_EQ(r.contact_steps, r.goals[0].contact_steps + r.goals[1].contact_steps);
+  EXPECT_EQ(r.min_clearance_m, r.goals[1].min_clearance_m);
+}
+
+TEST(Runner, ContactsAfterTheLastGoalCountForTheRun)
+{
+  // the one goal reached, then the controller drives on into the crate: the run's totals have the contacts
+  const CrateCatalog catalog("[[-4.5, -3.5, 0.0]]");
+  tb::RunOptions o;
+  o.scenario = "crate";
+  o.catalog = catalog.path;
+  TurnAndDrive controller(8.0, {{-4.5, -3.5, 0.0}, {-1.0, -3.5, 0.0}});
+  const tb::RunResult r = tb::run_scenario(o, controller);
+  ASSERT_TRUE(r.goals[0].reached);
+  EXPECT_EQ(r.goals[0].contact_steps, 0);
+  EXPECT_GT(r.contact_steps, 0);
+  EXPECT_LT(r.min_clearance_m, 0.01);
+}
+
+TEST(Runner, GoalsAreJudgedInOrder)
+{
+  // the controller stops at the second goal first: it counts only after the first was reached
+  const CrateCatalog catalog("[[-4.5, -5.0, 0.0], [-4.5, -3.5, 0.0]]");
+  tb::RunOptions o;
+  o.scenario = "crate";
+  o.catalog = catalog.path;
+  o.mode = tb::PlantMode::Ideal;
+  TurnAndDrive controller(1e9, {{-4.5, -3.5, 0.0}, {-4.5, -5.0, 0.0}, {-4.5, -3.5, 0.0}});
+  const tb::RunResult r = tb::run_scenario(o, controller);
+  ASSERT_TRUE(r.goals[0].reached);
+  ASSERT_TRUE(r.goals[1].reached);
+  EXPECT_GT(r.goals[1].time_s, r.goals[0].time_s);
+}
+
+namespace
+{
+// Drives straight ahead at 0.3 m/s for 10 s.
+class Forward : public tb::Controller
+{
+public:
+  std::string name() const override { return "forward"; }
+  void start(const tb::Scenario &, tb::SimRobot &) override {}
+  bool cycle(tb::SimRobot & robot) override
+  {
+    tb::PlantCommand c;
+    c.stamp = robot.time();
+    c.v = 0.3;
+    c.arm.joint_velocity = tb::Vec6::Zero();
+    robot.step(c, 0.02);
+    return robot.time() < 10.0;
+  }
+};
+}  // namespace
+
+TEST(Runner, AGoalPassedAtSpeedIsNotReached)
+{
+  const CrateCatalog catalog("[[-4.5, -3.5, 0.0]]");
+  tb::RunOptions o;
+  o.scenario = "crate";
+  o.catalog = catalog.path;
+  o.mode = tb::PlantMode::Ideal;
+  o.time_limit_s = 6.0;  // through the goal 1.5 m ahead at 5 s, short of the crate
+  Forward controller;
+  const tb::RunResult r = tb::run_scenario(o, controller);
+  EXPECT_EQ(r.end, "time limit");
+  EXPECT_FALSE(r.goals[0].reached) << "the base never rested there";
 }
 
 namespace
@@ -228,11 +312,27 @@ TEST(Runner, ControllerThatThrowsEndsTheRunWithTheReason)
   tb::RunOptions o;
   o.scenario = "v2_open_yard_nav";
   o.mode = tb::PlantMode::Ideal;
+  o.out_dir = temp_path("throwing");
   Throwing controller;
   const tb::RunResult r = tb::run_scenario(o, controller);
   EXPECT_EQ(r.end, "error: the planner gave up");
   ASSERT_EQ(r.goals.size(), 1u);
   EXPECT_FALSE(r.goals[0].reached);
+  // the summary has the reason and the log is closed: every frame reads back
+  EXPECT_EQ(json::parse(std::ifstream(o.out_dir + "/summary.json")).at("end"), "error: the planner gave up");
+  tb::RunLogReader log(o.out_dir + "/run.mmlog");
+  long frames = 0;
+  std::string frame;
+  while (log.next(frame)) {
+    tb::FrameType type;
+    json header;
+    std::vector<std::vector<float>> blocks;
+    std::size_t used = 0;
+    ASSERT_TRUE(tb::decode(frame, type, header, blocks, used));
+    ++frames;
+  }
+  EXPECT_GT(frames, 40);  // a second of State frames
+  fs::remove_all(o.out_dir);
 }
 
 TEST(Runner, ControllerThatNeverStepsEndsAtTheTimeLimit)
@@ -272,6 +372,14 @@ TEST(Runner, SummaryAndRunLogAreWritten)
   EXPECT_EQ(summary.at("goals")[0].at("reached"), true);
   EXPECT_EQ(summary.at("site_checksum").get<std::string>().rfind("sha256:", 0), 0u);
   EXPECT_TRUE(summary.at("workers").empty());
+  EXPECT_EQ(summary.at("contact_steps"), 0);
+  // what reproduces the run
+  EXPECT_EQ(summary.at("catalog"), tb::ScenarioCatalog().path());
+  EXPECT_EQ(summary.at("perturb_start"), true);
+  EXPECT_EQ(summary.at("lidar"), false);
+  EXPECT_EQ(summary.at("goal_xy_m"), 0.15);
+  EXPECT_EQ(summary.at("goal_yaw_rad"), 0.15);
+  EXPECT_GT(summary.at("time_limit_s").get<double>(), 100.0);
 
   tb::RunLogReader log(dir + "/run.mmlog");
   EXPECT_EQ(log.header().at("schema"), tb::kSchemaVersion);
