@@ -1,0 +1,84 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  plain:
+    # The test bed without ROS: build, tests, the installed package moved elsewhere, its tools and a consumer.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]  # x86-64 and aarch64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libeigen3-dev libyaml-cpp-dev nlohmann-json3-dev zlib1g-dev libgtest-dev \
+            python3-yaml python3-numpy python3-pytest
+      - name: Configure (downloads MuJoCo 4.2.0, mujoco-livox-mid360 and the scan pattern)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSITE_TESTBED_ROS=OFF
+      - name: Build
+        run: cmake --build build -j
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j4
+      - name: The generator tests ran
+        run: ctest --test-dir build -R python_generators --no-tests=error
+      - name: The installed package, moved, runs the example from another directory
+        run: |
+          cmake --install build --prefix "$RUNNER_TEMP/install"
+          mv "$RUNNER_TEMP/install" "$RUNNER_TEMP/moved"
+          cd "$RUNNER_TEMP"
+          moved/bin/testbed_replay moved/share/mujoco_site_testbed/examples/drive_open_yard.json out.json
+          python3 - <<'PY'
+          import json, math, sys
+          out = json.load(open("out.json"))
+          x, y, _ = out["base"][-1]
+          gap = math.hypot(x - 3.0, y + 8.5)  # the scenario's goal
+          print(f"end ({x:.3f}, {y:.3f}), {gap:.3f} m from the goal, {out['contacts']} contacts")
+          sys.exit(0 if gap < 1.0 and out["contacts"] == 0 else 1)
+          PY
+          moved/bin/testbed_export_model showcase_nav showcase.xml
+      - name: A project using the installed package (the README's example)
+        run: |
+          cmake -S test/consumer -B consumer-build -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/moved"
+          cmake --build consumer-build
+          cd / && "$GITHUB_WORKSPACE/consumer-build/consumer"
+
+  ros:
+    # The ROS 2 package: build, tests and a smoke test of the bridge, in the official Jazzy image.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    container: public.ecr.aws/docker/library/ros:jazzy  # Docker Hub rate-limits shared runners
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: src/mujoco-site-testbed
+      - name: Install dependencies
+        run: |
+          apt-get update
+          rosdep update
+          rosdep install --from-paths src --ignore-src -y
+      - name: Build
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release --event-handlers console_cohesion+
+      - name: Test
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          colcon test --ctest-args -j4 --event-handlers console_cohesion+
+          colcon test-result --verbose
+      - name: Smoke test of the bridge (headless)
+        run: |
+          source install/setup.bash
+          timeout 300 src/mujoco-site-testbed/tools/smoke_bridge.sh

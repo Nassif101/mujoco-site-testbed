@@ -2,3 +2,226 @@
 
 MuJoCo test bed for mobile manipulators on a construction site with moving workers: generated robot and site models, a
 Livox Mid-360 lidar, a scenario catalog, run logs, and a ROS 2 Jazzy bridge with ros2_control.
+
+![A scenario: the robot carrying its panel, an obstacle missing from the map ahead, tilted passages and a worker](docs/scenario.png)
+
+The test bed simulates one robot on one site, for planners and controllers to be tested against. It has no planner of
+its own: it takes base velocities and arm commands, and returns the robot's state, lidar scans and the ground truth.
+Use it from C++ without ROS (fast, repeatable runs), or through ROS 2 as a robot would appear to Nav2 or MoveIt.
+
+## What is in it
+
+- **The robot.** A four-wheel skid-steer base (an 0.85 m long chassis), a six-axis arm carrying a 1.2 × 1.2 m panel,
+  and a Livox Mid-360 on top of the chassis. The CAD is written in Python, and the URDF and the MuJoCo models are
+  generated from it ([description/](description/README.md)).
+- **The plant**, with one step API and two modes:
+  - *Ideal*: the base and the arm follow the command exactly; contacts are detected but do not push.
+  - *Realistic*: the base stands on its wheels on the ground (friction, a skid-steer controller's limiter, a
+    0.5 s watchdog). The arm follows a joint trajectory through position servos with MuJoCo's inverse-dynamics
+    feedforward. The command and state delays come from the robot profile. A planar base with a calibrated drive model
+    is also available.
+
+  Physics runs at 2 ms with MuJoCo's `implicitfast` integrator.
+- **The site.** A 53 × 40 m construction site of 604 boxes: a building with rooms, corridors and 1.05 m and
+  1.30 m doors, a scaffold tunnel under a 1.42 m ledger, a yard store, a laydown chicane and a services corridor
+  ([data/sites/](data/sites/construction_site_v2/boxes.yaml)). A generator turns any boxes file into a site
+  model.
+- **The scenario catalog**: 45 scenarios
+  ([data/scenarios/catalog.yaml](data/scenarios/catalog.yaml)). Each has a start, goals, and obstacles added
+  to the site, and some have moving workers. They include:
+  - doors narrower than the carried panel;
+  - low beams the panel must pass under;
+  - beams and boards tilted across a lane;
+  - obstacles missing from the robot's map;
+  - workers who cross, stop in the lane, or wait in a hallway.
+- **Moving workers.** Each worker walks between two points once the robot comes near, possibly several times with
+  pauses between. It waits while the robot is close; it can also be told not to wait.
+- **The lidar.** Livox's non-repetitive scan pattern at 10 Hz × 20000 points, with seeded noise. It comes from
+  [mujoco-livox-mid360](https://github.com/Nassif101/mujoco-livox-mid360). Every point is labelled with what it hit
+  (site, obstacle, worker, ground, robot, panel). Each point also carries the robot's configuration at the moment its
+  ray was cast.
+- **Ground truth for evaluation**:
+  - the smallest distance between the robot and the world, with witness points;
+  - contacts, counted in every physics substep;
+  - self-clearance;
+  - each worker's clearance to the robot and to the panel.
+- **Run logs.** A compact binary log of frames (state, scans, events) for replay and rendering.
+- **Tools.**
+  - `testbed_replay`: drives the robot open loop from recorded or scripted commands.
+  - `testbed_export_model`: writes a scenario as one MJCF file for MuJoCo's `simulate`.
+- **A ROS 2 Jazzy bridge** with the arm's ros2_control hardware, a launch file and an RViz configuration.
+
+## Quick start (C++, no ROS)
+
+Linux (x86-64 or aarch64), CMake 3.24 or newer, and a C++17 compiler:
+
+```bash
+sudo apt-get install cmake g++ libeigen3-dev libyaml-cpp-dev nlohmann-json3-dev zlib1g-dev \
+  python3-yaml python3-numpy python3-pytest        # the last three only for the generator tests
+git clone https://github.com/Nassif101/mujoco-site-testbed && cd mujoco-site-testbed
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release     # downloads MuJoCo 4.2.0 and the Mid-360 scan pattern
+cmake --build build -j
+ctest --test-dir build
+```
+
+On other systems, point `MUJOCO_ROOT` at a MuJoCo 4.2.0 install.
+
+Drive the robot across the delivery yard (`v2_open_yard_nav`) at 0.5 m/s, open loop:
+
+```bash
+./build/testbed_replay examples/drive_open_yard.json out.json
+```
+
+`out.json` holds the base pose, its velocities and the arm joints every 0.1 s, the contacts and the workers' status.
+The replay's input and output are described in [include/site_testbed/replay.hpp](include/site_testbed/replay.hpp).
+
+Open a scenario in MuJoCo's viewer: the export carries a keyframe `start` with the robot at the scenario's start.
+
+```bash
+./build/testbed_export_model showcase_nav showcase.xml
+build/_deps/mujoco_release-src/bin/simulate showcase.xml          # then Load key: start
+```
+
+From your own C++ code:
+
+```cpp
+#include "site_testbed/plant.hpp"
+#include "site_testbed/scenario.hpp"
+
+namespace tb = site_testbed;
+
+int main()
+{
+  const tb::RobotProfile profile = tb::load_profile(tb::data_dir() + "/robot/profile.yaml");
+  const tb::Scenario scenario = tb::ScenarioCatalog().get("v2_worker_crossing_nav");
+  tb::Plant plant(profile, tb::site_model_path(scenario.site), tb::PlantMode::Realistic);
+  plant.reset(tb::to_setup(scenario), scenario.start, tb::start_joints(scenario, profile), /*seed=*/1);
+  plant.enable_lidar();
+  tb::PlantCommand command;
+  command.v = 0.5;  // m/s forward; omega for the yaw rate; command.arm for the arm
+  for (int k = 0; k < 300; ++k) {  // 6 s in steps of 20 ms
+    command.stamp = plant.state().t;  // when it was sent: the plant applies its command delay
+    const tb::PlantState & state = plant.step(command, 0.02);
+    while (auto scan = plant.scan()) { /* scan->points, scan->cls: one Mid-360 scan */ }
+    (void)state;
+  }
+  const tb::GroundTruth truth = plant.ground_truth();  // clearance, contacts
+  return truth.contacts.empty() ? 0 : 1;
+}
+```
+
+```cmake
+find_package(mujoco_site_testbed REQUIRED)   # after `cmake --install build --prefix <prefix>`
+target_link_libraries(my_app PRIVATE site_testbed::site_testbed)
+```
+
+The installed package finds its data (robot, sites, scenarios, scan pattern) next to its library, even after it is
+moved; `SITE_TESTBED_DATA` points it elsewhere.
+
+## Quick start (ROS 2 Jazzy)
+
+```bash
+mkdir -p ws/src && cd ws/src && git clone https://github.com/Nassif101/mujoco-site-testbed && cd ..
+rosdep install --from-paths src --ignore-src -y
+colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release
+source install/setup.bash
+ros2 launch mujoco_site_testbed testbed.launch.py scenario:=showcase_nav
+ros2 run teleop_twist_keyboard teleop_twist_keyboard   # drive the base (another terminal)
+```
+
+![RViz: the robot, the lidar's points coloured by height, the site, and an obstacle missing from the map (red)](docs/rviz.png)
+
+The launch file takes the following arguments:
+
+| Argument | Default | Effect |
+|---|---|---|
+| `scenario` | `v2_open_yard_nav` | the catalog scenario to run |
+| `seed` | `1` | the lidar noise seed |
+| `real_time_factor` | `1.0` | simulation speed against the wall clock |
+| `arm_control` | `false` | when `true`, starts the arm's `joint_trajectory_controller` (action `/arm_controller/follow_joint_trajectory`) |
+| `rviz` | `true` | starts RViz |
+| `run_dir` | empty | when set, the ground truth of the run goes to `plant_truth.json` there |
+
+`tools/smoke_bridge.sh` launches the bridge without RViz and checks every interface. The launch file takes the URDF,
+the meshes and the controller settings from the package's share directory; `SITE_TESTBED_DATA` changes only what the
+bridge's plant reads.
+
+| Topic | Type | Rate | Content |
+|---|---|---|---|
+| `/clock` | `rosgraph_msgs/Clock` | 100 Hz | simulation time; the bridge is the clock |
+| `/odom`, `/tf` | `nav_msgs/Odometry`, `odom → base_footprint` | 50 Hz | the base's ground truth |
+| `/joint_states` | `sensor_msgs/JointState` | 50 Hz | the four wheels, then the six arm joints |
+| `/livox/lidar` | `sensor_msgs/PointCloud2` | 10 Hz | `livox_frame`, one slot per ray (x, y, z, intensity; misses all zero) |
+| `/scenario/movers` | `geometry_msgs/PoseArray` | 20 Hz | the workers' box centres in `map`, sorted by name |
+| `/testbed/boxes` | `visualization_msgs/MarkerArray` | once, latched | the site (grey), obstacles on the map (orange) and off it (red) |
+| `/cmd_vel` (subscribed) | `geometry_msgs/Twist` | | the base's command; the base brakes 0.5 s after the last one |
+
+## Scenarios
+
+A scenario in [data/scenarios/catalog.yaml](data/scenarios/catalog.yaml):
+
+```yaml
+v2_unknown_pallet_nav:
+  description: Across the open delivery yard with an unmapped pallet (1.2 x 0.8 x 1.0 m) standing on the straight route.
+  start: [-5.0, -5.5, 0.0]          # map frame: x m, y m, yaw rad
+  arm_pose: carry                    # a pose of data/robot/payload.json
+  goals:
+  - [4.0, -5.5, 0.0]
+  timeout_s: 120
+  obstacles:                         # boxes added to the site; z is the bottom's height (default 0)
+  - {name: pallet, x: 0.0, y: -5.5, size_x: 1.2, size_y: 0.8, height: 1.0, known: false}
+```
+
+- `known: false` marks an obstacle the robot's map does not have; the robot can only learn of it from the lidar.
+  `known_boxes()` gives the map that a planner would be given.
+- Obstacles may also have `yaw`, `roll` and `pitch`.
+- Workers (`movers`) have a start, an end, a box size, a speed, the robot's trigger distance, a number of crossings
+  and a pause between them.
+
+The catalog's header documents every key. The loader rejects unknown or repeated keys and values the plant cannot run
+with, and its error names the file, the scenario and the key.
+
+## The robot's data
+
+![The robot in its neutral pose](docs/robot.png)
+
+- [data/robot/profile.yaml](data/robot/profile.yaml) holds everything about the robot that the plant uses:
+  - joints and limits;
+  - the base's controller and drive;
+  - the arm's servo gains (from a bandwidth rule) and passive terms;
+  - contact settings;
+  - delays;
+  - the lidar.
+- `payload.json` holds the panel and the arm's named poses.
+- The URDF and the MuJoCo models are generated, and the tests check that the committed files equal what the generators
+  write. [description/README.md](description/README.md) explains how to regenerate them.
+
+## Tests
+
+`ctest` runs the C++ tests, the generator tests and the tools on the example. Under colcon, the bridge's tests run too.
+
+Five open-loop replays (driving, turning, an arm motion of every joint, and a drive into a column of the site) are
+compared with a reference recorded by an earlier implementation of this plant on MuJoCo 3.17.0. On MuJoCo 4.2.0 they
+agree to about 1e-10.
+
+## Requirements and limits
+
+- Linux on x86-64 or aarch64 for the automatic MuJoCo download; elsewhere, set `MUJOCO_ROOT`. The bridge needs
+  ROS 2 Jazzy.
+- Simulation only.
+- The robot's pose and the site's map are ground truth: no localization error, no mapping.
+- One robot.
+
+Future work:
+
+- Synthetic localization errors, and a SLAM example in place of the ground-truth pose and map.
+- A second robot.
+
+## License and credits
+
+- Apache-2.0, © 2026 Mohamad Nassif.
+- [MuJoCo](https://github.com/google-deepmind/mujoco) (Apache-2.0) is downloaded at build time. When it is installed
+  with this package, its license goes to `share/mujoco_site_testbed/mujoco/`.
+- The Livox Mid-360 scan pattern (MIT, Livox, as [UnitySensors](https://github.com/Field-Robotics-Japan/UnitySensors)
+  ships it) is downloaded at build time by mujoco-livox-mid360 and installed with its license. It is not part of this
+  repository.
