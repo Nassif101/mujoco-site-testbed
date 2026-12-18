@@ -10,6 +10,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(GNUInstallDirs)
 include(cmake/Dependencies.cmake)
+find_package(Threads REQUIRED)
 # The ROS 2 bridge, when built in a sourced ROS 2 workspace (colcon); a plain CMake build leaves it out.
 find_package(ament_cmake QUIET)
 option(SITE_TESTBED_ROS "Build the ROS 2 bridge (needs a sourced ROS 2 Jazzy)" ${ament_cmake_FOUND})
@@ -34,12 +35,13 @@ file(RELATIVE_PATH lib_to_data ${CMAKE_INSTALL_FULL_LIBDIR} ${CMAKE_INSTALL_FULL
 # The test bed: robot profile, plant, frames and run log.
 add_library(site_testbed SHARED
   src/paths.cpp src/frames.cpp src/run_log.cpp src/pacer.cpp src/movers.cpp src/base_drive.cpp src/arm_servo.cpp
-  src/robot_profile.cpp src/model_builder.cpp src/lidar.cpp src/plant.cpp src/replay.cpp src/scenario.cpp src/runner.cpp)
+  src/robot_profile.cpp src/model_builder.cpp src/lidar.cpp src/plant.cpp src/replay.cpp src/scenario.cpp src/runner.cpp
+  src/realtime.cpp)
 target_include_directories(site_testbed PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(site_testbed
   PUBLIC mujoco::mujoco Eigen3::Eigen nlohmann_json::nlohmann_json
-  PRIVATE mid360 yaml-cpp::yaml-cpp ZLIB::ZLIB ${CMAKE_DL_LIBS})
+  PRIVATE mid360 yaml-cpp::yaml-cpp ZLIB::ZLIB Threads::Threads ${CMAKE_DL_LIBS})
 target_compile_options(site_testbed PRIVATE -Wall -Wextra -Wpedantic)
 set_source_files_properties(src/paths.cpp PROPERTIES COMPILE_DEFINITIONS
   "SITE_TESTBED_SOURCE_DATA=\"${CMAKE_CURRENT_SOURCE_DIR}/data\";SITE_TESTBED_LIB_TO_DATA=\"${lib_to_data}\";SITE_TESTBED_BUILD_PATTERN=\"${MID360_PATTERN_FILE}\"")
@@ -114,7 +116,7 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
   set(site_dir ${CMAKE_CURRENT_SOURCE_DIR}/data/sites/construction_site_v2)
   file(SHA256 ${site_dir}/boxes.yaml boxes_sha256)
   foreach(name paths frames movers base_drive robot_profile arm_servo plant_ideal plant_realistic plant_wheels lidar
-               site_model site replay reference scenario runner)
+               site_model site replay reference scenario runner realtime_runner)
     add_executable(test_${name} test/test_${name}.cpp)
     # mid360: the lidar tests read the scan pattern's directions for their expected ranges
     target_link_libraries(test_${name} PRIVATE site_testbed mid360 GTest::gtest_main yaml-cpp::yaml-cpp)
@@ -127,8 +129,13 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
       TWO_BOXES_SITE="${CMAKE_CURRENT_SOURCE_DIR}/test/data/two_boxes.site.xml"
       TWO_BOXES_YAML="${CMAKE_CURRENT_SOURCE_DIR}/test/data/two_boxes.yaml"
       EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
-    gtest_discover_tests(test_${name} DISCOVERY_TIMEOUT 60 PROPERTIES TIMEOUT 300)
+    set(test_properties TIMEOUT 300)
+    if(name STREQUAL "realtime_runner")  # its runs are paced by the wall clock: not beside other tests
+      list(APPEND test_properties RUN_SERIAL TRUE)
+    endif()
+    gtest_discover_tests(test_${name} DISCOVERY_TIMEOUT 60 PROPERTIES ${test_properties})
   endforeach()
+  target_include_directories(test_realtime_runner PRIVATE src)  # the real-time plant's own header
   # the library exports none of mid360's symbols
   if(SITE_TESTBED_LINKER_EXCLUDE_LIBS AND CMAKE_NM)
     add_test(NAME library_exports_no_mid360_symbols

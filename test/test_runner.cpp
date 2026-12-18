@@ -15,67 +15,19 @@
 #include "site_testbed/run_log.hpp"
 #include "site_testbed/runner.hpp"
 
+#include "turn_and_drive.hpp"
+
 namespace tb = site_testbed;
+using test_support::TurnAndDrive;
 namespace fs = std::filesystem;
 using nlohmann::json;
 
 namespace
 {
-double wrap(double a) { return std::remainder(a, 2.0 * M_PI); }
-
 std::string temp_path(const std::string & name)
 {
   return (fs::temp_directory_path() / ("site_testbed_runner_" + std::to_string(::getpid()) + "_" + name)).string();
 }
-
-// Turns towards each place in turn (the scenario's goals, or its own `visits`), drives to it, turns to its yaw and
-// stops; finished after the last, or after `drive_s` of driving towards a place it cannot reach.
-class TurnAndDrive : public tb::Controller
-{
-public:
-  explicit TurnAndDrive(double drive_s = 1e9, std::vector<tb::Pose2> visits = {})
-  : drive_s_(drive_s), visits_(std::move(visits))
-  {
-  }
-  std::string name() const override { return "turn_and_drive"; }
-  void start(const tb::Scenario & scenario, tb::SimRobot & robot) override
-  {
-    goals_ = visits_.empty() ? scenario.goals : visits_;
-    mode = robot.mode();
-  }
-  bool cycle(tb::SimRobot & robot) override
-  {
-    if (goal_ >= goals_.size()) return false;
-    const tb::PlantState & s = robot.state();
-    const tb::Pose2 & g = goals_[goal_];
-    const double dx = g.x - s.base.x, dy = g.y - s.base.y, distance = std::hypot(dx, dy);
-    tb::PlantCommand c;
-    c.stamp = robot.time();
-    c.arm.joint_velocity = tb::Vec6::Zero();
-    const double heading = wrap(std::atan2(dy, dx) - s.base.yaw), yaw = wrap(g.yaw - s.base.yaw);
-    if (distance > 0.05 && robot.time() - goal_started_ < drive_s_) {
-      c.omega = std::clamp(1.5 * heading, -0.5, 0.5);
-      c.v = std::abs(heading) < 0.3 ? std::min(0.5, 0.8 * distance) : 0.0;
-    } else if (std::abs(yaw) > 0.02 && distance <= 0.05) {
-      c.omega = std::clamp(1.5 * yaw, -0.5, 0.5);
-    } else if (robot.base_at_rest()) {
-      ++goal_;
-      goal_started_ = robot.time();
-    }
-    robot.step(c, 0.02);
-    return true;
-  }
-  json record() const override { return {{"goals_driven", goal_}}; }
-
-private:
-  std::vector<tb::Pose2> goals_;
-  std::size_t goal_ = 0;
-  double drive_s_, goal_started_ = 0.0;
-  std::vector<tb::Pose2> visits_;
-
-public:
-  tb::PlantMode mode = tb::PlantMode::Realistic;
-};
 
 // The open yard with a crate on the way east: `goals` in YAML; a catalog file of its own, removed with the object.
 struct CrateCatalog
@@ -332,6 +284,46 @@ TEST(Runner, ControllerThatThrowsEndsTheRunWithTheReason)
     ++frames;
   }
   EXPECT_GT(frames, 40);  // a second of State frames
+  fs::remove_all(o.out_dir);
+}
+
+namespace
+{
+// Drives on inside one cycle and never returns from it.
+class NeverReturns : public tb::Controller
+{
+public:
+  std::string name() const override { return "never_returns"; }
+  void start(const tb::Scenario &, tb::SimRobot &) override {}
+  bool cycle(tb::SimRobot & robot) override
+  {
+    for (;;) {
+      tb::PlantCommand c;
+      c.stamp = robot.now();
+      c.omega = 0.3;
+      c.arm.joint_velocity = tb::Vec6::Zero();
+      robot.step(c, 0.02);
+      ++steps;
+    }
+  }
+  long steps = 0;
+};
+}  // namespace
+
+TEST(Runner, TimeLimitEndsAControllerThatNeverReturns)
+{
+  tb::RunOptions o;
+  o.scenario = "v2_open_yard_nav";
+  o.mode = tb::PlantMode::Ideal;
+  o.time_limit_s = 3.0;
+  o.out_dir = temp_path("never_returns");
+  NeverReturns controller;
+  const tb::RunResult r = tb::run_scenario(o, controller);
+  EXPECT_EQ(r.end, "time limit");
+  EXPECT_EQ(controller.steps, 150) << "the step at the limit is refused";
+  const json summary = json::parse(std::ifstream(o.out_dir + "/summary.json"));
+  EXPECT_EQ(summary.at("end"), "time limit");
+  EXPECT_NEAR(summary.at("time_s").get<double>(), 3.0, 1e-9);
   fs::remove_all(o.out_dir);
 }
 

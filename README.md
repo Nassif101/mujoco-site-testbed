@@ -161,6 +161,15 @@ int main()
 }
 ```
 
+By default the run is in lockstep: the plant advances only when the controller steps it, so a run repeats exactly and
+a slow controller costs nothing. With `options.realtime = true` (realistic mode) the plant runs on a thread of its own
+at 1x: `step()` hands the command over and waits for the next 20 ms state (its `dt` is then 0.02); a controller that
+is late gets the newest state, the plant drives on under its last command meanwhile, and `result.missed_cycles` counts
+the cycles it missed (`SimRobot::cycles_advanced()` per step). `SimRobot::now()` is the plant's clock: in real time a
+command's stamp and an arm trajectory's start time are `now()`, not the time of the state the controller read. The time
+limit ends a run on the plant's clock, also one whose controller keeps stepping without returning: `step()` then throws
+`TimeLimitReached`, which is not a `std::exception`, and a controller that catches everything must throw it on.
+
 The installed package finds its data (robot, sites, scenarios, scan pattern) next to its library, even after it is
 moved; `SITE_TESTBED_DATA` points it elsewhere. Errors are `std::exception`s that name what is wrong (catch
 `std::exception`): `std::runtime_error` for files and data (a profile, a catalog), `std::invalid_argument` for inputs a
