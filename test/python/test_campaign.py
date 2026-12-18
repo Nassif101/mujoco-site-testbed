@@ -276,19 +276,35 @@ def test_an_error_with_nowhere_to_say_it_keeps_its_status(tmp_path):
     assert (done.returncode, done.stdout) == (2, b"")
 
 
+def parting_runs(root):
+    """Two runs that part, as diverge's arguments."""
+    poses = [(0.1 * k, 0.0, 0.0) for k in range(10)]
+    write_log(root / "a" / "run.mmlog", poses)
+    write_log(root / "b" / "run.mmlog", [(x, y + 0.5, yaw) for x, y, yaw in poses])
+    return ["diverge", str(root / "a"), str(root / "b")]
+
+
 @UNBUFFERED
 def test_diverge_keeps_its_status_when_nobody_reads_it(tmp_path, python):
-    poses = [(0.1 * k, 0.0, 0.0) for k in range(10)]
-    write_log(tmp_path / "a" / "run.mmlog", poses)
-    write_log(tmp_path / "b" / "run.mmlog", [(x, y + 0.5, yaw) for x, y, yaw in poses])
     reader, writer = os.pipe()
     os.close(reader)  # a pipe whose reader has left
     try:
-        done = subprocess.run([sys.executable] + python + [campaign.__file__, "diverge", str(tmp_path / "a"),
-                               str(tmp_path / "b")], stdout=writer, stderr=subprocess.PIPE, timeout=60)
+        done = subprocess.run([sys.executable] + python + [campaign.__file__] + parting_runs(tmp_path),
+                              stdout=writer, stderr=subprocess.PIPE, timeout=60)
     finally:
         os.close(writer)
     assert (done.returncode, done.stderr) == (1, b"")
+
+
+@pytest.mark.skipif(not os.path.exists("/dev/full"), reason="no /dev/full here")
+@UNBUFFERED
+def test_the_status_is_kept_when_nothing_at_all_can_be_written(tmp_path, python):
+    # campaign.py ... > batch.log 2>&1 on a full disk
+    for arguments, status in ((parting_runs(tmp_path), 1), (["table", str(long_batch(tmp_path / "batch", 1))], 2)):
+        with open("/dev/full", "w") as full:
+            done = subprocess.run([sys.executable] + python + [campaign.__file__] + arguments, stdout=full,
+                                  stderr=subprocess.STDOUT, timeout=60)
+        assert done.returncode == status
 
 
 def test_run_refuses_a_template_without_its_fields(tmp_path, capsys):

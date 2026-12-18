@@ -366,23 +366,29 @@ def main(argv=None):
         return 2
 
 
+def settle(stream):
+    """Sends what `stream` still holds. What it cannot send is dropped: Python would fail on it again at exit and
+    put its own exit status in place of the tool's."""
+    if stream is None:
+        return
+    try:
+        stream.flush()
+    except OSError as error:
+        if not isinstance(error, BrokenPipeError):
+            unwritten.append(error)
+        null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null, stream.fileno())
+        os.close(null)
+
+
 def close_output(status):
     """Sends what is still to be written and returns the exit status: output that could not be written is an error
     (2, unless the status already tells of another); a reader that left is not."""
-    for stream in (sys.stdout, sys.stderr):
-        if stream is None:
-            continue
-        try:
-            stream.flush()
-        except OSError as error:
-            if not isinstance(error, BrokenPipeError):
-                unwritten.append(error)
-            null = os.open(os.devnull, os.O_WRONLY)  # Python would fail on the unsent lines again at exit
-            os.dup2(null, stream.fileno())
-            os.close(null)
+    settle(sys.stdout)
     if unwritten:
         say(f"campaign.py: {unwritten[0]}", "stderr")
-        return status or 2
+        status = status or 2
+    settle(sys.stderr)  # last: the message itself may have nowhere to go
     return status
 
 
