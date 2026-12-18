@@ -1,0 +1,30 @@
+{
+  "catalog": "data/scenarios/catalog.yaml",
+  "contact_steps": 0,
+  "controller": {
+    "goals_driven": 0,
+    "name": "turn_and_drive"
+  },
+  "end": "time limit",
+  "goal_xy_m": 0.15,
+  "goal_yaw_rad": 0.15,
+  "goals": [
+    {
+      "contact_steps": 0,
+      "min_clearance_m": null,
+      "reached": false,
+      "time_s": null
+    }
+  ],
+  "lidar": false,
+  "min_clearance_m": null,
+  "mode": "ideal",
+  "perturb_start": true,
+  "realtime": false,
+  "scenario": "v2_open_yard_nav",
+  "seed": 1,
+  "site_checksum": "sha256:477b81a9f1547f0deaac762b715c2fc3a2bd20fc9c130afc40b9e8dd8670aa20",
+  "time_limit_s": 0.2,
+  "time_s": 0.2,
+  "workers": []
+}

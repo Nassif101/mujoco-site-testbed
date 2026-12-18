@@ -147,15 +147,25 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
   add_test(NAME example_export_model COMMAND testbed_export_model showcase_nav ${CMAKE_CURRENT_BINARY_DIR}/showcase_nav.xml)
   add_test(NAME tool_rejects_an_unknown_scenario COMMAND testbed_export_model no_such_scenario ${CMAKE_CURRENT_BINARY_DIR}/x.xml)
   set_tests_properties(tool_rejects_an_unknown_scenario PROPERTIES PASS_REGULAR_EXPRESSION "no scenario no_such_scenario")
-  # The Python generators and the committed generated files (needs pytest, PyYAML and NumPy).
+  # The campaign tool (needs pytest); the Python generators and the committed generated files (need PyYAML and NumPy
+  # too).
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)
+    execute_process(COMMAND ${Python3_EXECUTABLE} -c "import pytest" RESULT_VARIABLE python_pytest
+                    OUTPUT_QUIET ERROR_QUIET)
     execute_process(COMMAND ${Python3_EXECUTABLE} -c "import pytest, yaml, numpy" RESULT_VARIABLE python_modules
                     OUTPUT_QUIET ERROR_QUIET)
   endif()
+  set(campaign_test ${CMAKE_CURRENT_SOURCE_DIR}/test/python/test_campaign.py)
+  if(Python3_FOUND AND python_pytest EQUAL 0)
+    add_test(NAME python_campaign COMMAND ${Python3_EXECUTABLE} -m pytest -q -p no:cacheprovider ${campaign_test})
+  else()
+    message(STATUS "mujoco_site_testbed: no Python 3 with pytest: the campaign tool's tests are skipped")
+  endif()
   if(Python3_FOUND AND python_modules EQUAL 0)
     add_test(NAME python_generators
-      COMMAND ${Python3_EXECUTABLE} -m pytest -q -p no:cacheprovider ${CMAKE_CURRENT_SOURCE_DIR}/test/python)
+      COMMAND ${Python3_EXECUTABLE} -m pytest -q -p no:cacheprovider --ignore=${campaign_test}
+              ${CMAKE_CURRENT_SOURCE_DIR}/test/python)
   else()
     message(STATUS "mujoco_site_testbed: no Python 3 with pytest, PyYAML and NumPy: the generator tests are skipped")
   endif()

@@ -55,6 +55,8 @@ Use it from C++ without ROS (fast, repeatable runs), or through ROS 2 as a robot
 - **Tools.**
   - `testbed_replay`: drives the robot open loop from recorded or scripted commands.
   - `testbed_export_model`: writes a scenario as one MJCF file for MuJoCo's `simulate`.
+  - `tools/campaign.py`: runs a controller's tool over scenarios and seeds, tabulates the results, and finds where two
+    runs part.
 - **A ROS 2 Jazzy bridge** with the arm's ros2_control hardware, a launch file and an RViz configuration.
 
 ## Quick start (C++, no ROS)
@@ -63,7 +65,7 @@ Linux (x86-64 or aarch64), CMake 3.24 or newer, and a C++17 compiler:
 
 ```bash
 sudo apt-get install cmake g++ libeigen3-dev libyaml-cpp-dev nlohmann-json3-dev zlib1g-dev libgtest-dev \
-  python3-yaml python3-numpy python3-pytest        # the last three only for the generator tests
+  python3-yaml python3-numpy python3-pytest        # the last three only for the Python tests
 git clone https://github.com/Nassif101/mujoco-site-testbed && cd mujoco-site-testbed
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSITE_TESTBED_ROS=OFF   # downloads MuJoCo 4.2.0 and the scan pattern
 cmake --build build -j
@@ -177,6 +179,29 @@ moved; `SITE_TESTBED_DATA` points it elsewhere. Errors are `std::exception`s tha
 `std::exception`): `std::runtime_error` for files and data (a profile, a catalog), `std::invalid_argument` for inputs a
 call cannot run with (a replay's input, a step's `dt`), `std::out_of_range` for a worker built in code outside the
 plant's ranges, and `std::logic_error` for calls out of order (a lidar advanced before it is attached).
+
+### Batches of runs
+
+A closed loop amplifies the last bits of its arithmetic, so one run says little: judge a controller on many seeds.
+`tools/campaign.py` (Python's standard library only) does the bookkeeping for any tool that takes a scenario, a seed
+and an output directory and writes the runner's `summary.json` and `run.mmlog` there:
+
+```bash
+python3 tools/campaign.py run --command 'my_tool --scenario {scenario} --seed {seed} --out {out}' \
+  --scenarios v2_open_yard_nav,v2_worker_crossing_nav --seeds 1-20 --out batch --jobs 4
+python3 tools/campaign.py table batch            # or --format csv
+python3 tools/campaign.py diverge batch/v2_open_yard_nav/seed_1 other_batch/v2_open_yard_nav/seed_1
+```
+
+`run` starts in a new or empty directory. It writes each run to `batch/<scenario>/seed_<n>/` and every run's exit
+status and the end of its stderr to `batch/runs.json` (the tool's stdout is dropped); a run that fails does not stop
+the batch. The command is split into arguments as a shell would split it, and no shell runs it. `table` gives one row
+per scenario: the runs and how they ended, the runs that reached every goal with the Wilson 95 % interval, the median
+and 90th percentile of the time to the last goal, the smallest clearance to the world, the smallest distance of the
+robot or its panel to a worker, and the contact steps. `diverge` compares two runs of the same scenario and seed (two
+builds of a controller, say): it names the first State frame at which their true base positions differ by more than
+`--tolerance-m` (1 mm by default; two seeds already start up to about 3 mm apart) or whose times differ, and the first
+goal whose result differs.
 
 ## Quick start (ROS 2 Jazzy)
 
@@ -310,7 +335,8 @@ model records the boxes file's checksum but the test bed does not compare it.
 
 ## Tests
 
-`ctest` runs the C++ tests, the generator tests and the tools on the example. Under colcon, the bridge's tests run too.
+`ctest` runs the C++ tests, the generator and campaign tool tests, and the tools on the example. Under colcon, the
+bridge's tests run too.
 
 Five open-loop replays (driving, turning, an arm motion of every joint, and a drive into a column of the site) are
 compared with a reference recorded by an earlier implementation of this plant on MuJoCo 3.17.0. On MuJoCo 4.2.0 they
