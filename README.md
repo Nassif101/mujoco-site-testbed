@@ -168,7 +168,9 @@ is late gets the newest state, the plant drives on under its last command meanwh
 the cycles it missed (`SimRobot::cycles_advanced()` per step). `SimRobot::now()` is the plant's clock: in real time a
 command's stamp and an arm trajectory's start time are `now()`, not the time of the state the controller read. The time
 limit ends a run on the plant's clock, also one whose controller keeps stepping without returning: `step()` then throws
-`TimeLimitReached`, which is not a `std::exception`, and a controller that catches everything must throw it on.
+`TimeLimitReached`, which is not a `std::exception`, and a controller that catches everything must throw it on. The
+runner calls the controller's `end()` after the last cycle, however the run ended: a controller with threads of its own
+stops them there, while the robot still exists.
 
 The installed package finds its data (robot, sites, scenarios, scan pattern) next to its library, even after it is
 moved; `SITE_TESTBED_DATA` points it elsewhere. Errors are `std::exception`s that name what is wrong (catch

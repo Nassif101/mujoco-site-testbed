@@ -227,6 +227,12 @@ RunResult run_scenario(const RunOptions & o, Controller & controller)
       }
     }
   }
+  try {  // the controller's own end: its threads, while the robot is still there
+    controller.end();
+  } catch (const TimeLimitReached &) {
+  } catch (const std::exception & e) {
+    if (result.end.rfind("error: ", 0) != 0) result.end = std::string("error: ") + e.what();
+  }
   json record;
   try {
     record = controller.record();

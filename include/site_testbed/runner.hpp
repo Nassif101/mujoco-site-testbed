@@ -83,6 +83,9 @@ public:
   // One cycle: reads the robot and steps it. False: the controller has finished. A cycle that does not step the robot
   // lets the runner step it 0.02 s under the last command with a zero twist.
   virtual bool cycle(SimRobot & robot) = 0;
+  // After the last cycle, however the run ended (also after an error), before record(), with the robot still there.
+  // A controller with threads of its own that read the robot stops them here: the robot is gone when the run returns.
+  virtual void end() {}
   virtual nlohmann::json record() const { return nlohmann::json::object(); }  // into summary.json's "controller"
 };
 

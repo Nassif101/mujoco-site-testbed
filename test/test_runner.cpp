@@ -340,6 +340,63 @@ TEST(Runner, ControllerThatNeverStepsEndsAtTheTimeLimit)
   EXPECT_FALSE(r.goals[0].reached);
 }
 
+TEST(Runner, EndIsCalledOnceHoweverTheRunEnds)
+{
+  // end() comes after the last cycle and before record(), with the robot still there: when the controller finishes,
+  // at the time limit, and after an error (also one in start())
+  class Ending : public tb::Controller
+  {
+  public:
+    explicit Ending(int how) : how_(how) {}
+    std::string name() const override { return "ending"; }
+    void start(const tb::Scenario &, tb::SimRobot & robot) override
+    {
+      robot_ = &robot;
+      if (how_ == 3) throw std::runtime_error("no start");
+    }
+    bool cycle(tb::SimRobot & robot) override
+    {
+      EXPECT_EQ(ends, 0);
+      if (how_ == 2 && robot.time() > 0.1) throw std::runtime_error("gave up");
+      tb::PlantCommand c;
+      c.arm.joint_velocity = tb::Vec6::Zero();
+      robot.step(c, 0.02);
+      return how_ != 0 || robot.time() < 0.2;
+    }
+    void end() override
+    {
+      ++ends;
+      time_at_end = robot_->time();  // the robot is still there
+      EXPECT_FALSE(recorded);
+    }
+    json record() const override
+    {
+      recorded = true;
+      return {{"ends", ends}};
+    }
+    int ends = 0;
+    double time_at_end = -1.0;
+    mutable bool recorded = false;
+
+  private:
+    int how_;
+    tb::SimRobot * robot_ = nullptr;
+  };
+  const char * expected[] = {"finished", "time limit", "error: gave up", "error: no start"};
+  for (int how = 0; how < 4; ++how) {
+    tb::RunOptions o;
+    o.scenario = "v2_open_yard_nav";
+    o.mode = tb::PlantMode::Ideal;
+    o.time_limit_s = 0.5;
+    Ending controller(how);
+    const tb::RunResult r = tb::run_scenario(o, controller);
+    EXPECT_EQ(r.end, expected[how]);
+    EXPECT_EQ(controller.ends, 1) << expected[how];
+    EXPECT_GE(controller.time_at_end, 0.0) << expected[how];
+    EXPECT_TRUE(controller.recorded) << expected[how];
+  }
+}
+
 TEST(Runner, SummaryAndRunLogAreWritten)
 {
   const std::string dir = temp_path("out");
