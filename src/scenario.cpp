@@ -2,8 +2,10 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <charconv>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <set>
 #include <stdexcept>
 
@@ -262,6 +264,8 @@ static std::vector<SceneBox> boxes_in(const std::string & path)
     box.center = {c[0], c[1], c[2]};
     box.size = {s[0], s[1], s[2]};
     box.yaw = b.number_or(boxes[i], "yaw", 0.0);
+    box.roll = b.number_or(boxes[i], "roll", 0.0);
+    box.pitch = b.number_or(boxes[i], "pitch", 0.0);
     out.push_back(box);
   }
   return out;
@@ -282,6 +286,32 @@ std::vector<SceneBox> known_boxes(const Scenario & scenario)
   for (const auto & o : scenario.obstacles)
     if (o.known) out.push_back(o.box);
   return out;
+}
+
+void write_boxes(const std::vector<SceneBox> & boxes, const std::string & path)
+{
+  for (const SceneBox & b : boxes)
+    if (!b.center.allFinite() || !b.size.allFinite() || !std::isfinite(b.yaw + b.roll + b.pitch))
+      throw std::runtime_error(path + ": box " + b.name + " is not finite");
+  const auto number = [](double value) {  // the shortest text that reads back as `value`, without an exponent
+    char text[400];
+    return std::string(text, std::to_chars(text, text + sizeof(text), value, std::chars_format::fixed).ptr);
+  };
+  const auto triple = [&](const Eigen::Vector3d & v) {
+    return "[" + number(v.x()) + ", " + number(v.y()) + ", " + number(v.z()) + "]";
+  };
+  std::ofstream file(path);
+  file << "frame_id: map\nboxes:" << (boxes.empty() ? " []\n" : "\n");
+  for (const SceneBox & b : boxes) {
+    YAML::Emitter name;
+    name << YAML::DoubleQuoted << b.name;
+    file << "  - {name: " << name.c_str() << ", center: " << triple(b.center) << ", size: " << triple(b.size)
+         << ", yaw: " << number(b.yaw);
+    if (b.roll != 0.0 || b.pitch != 0.0) file << ", roll: " << number(b.roll) << ", pitch: " << number(b.pitch);
+    file << "}\n";
+  }
+  file.close();
+  if (!file) throw std::runtime_error("cannot write " + path);
 }
 
 Vec6 start_joints(const Scenario & scenario, const RobotProfile & profile)

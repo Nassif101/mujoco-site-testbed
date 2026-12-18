@@ -1,6 +1,8 @@
 // testbed_export_model: a scenario's composed model (the site, the robot as the profile sets it up, the scenario's
 // obstacles and movers, a keyframe "start" at the scenario's start) as one MJCF file, to open in MuJoCo's simulate.
-//   testbed_export_model SCENARIO OUT.xml [--catalog CATALOG.yaml] [--profile PROFILE.yaml] [--planar]
+//   testbed_export_model SCENARIO OUT.xml [--known-map OUT.yaml] [--catalog CATALOG.yaml] [--profile PROFILE.yaml]
+//       [--planar]
+// --known-map also writes the robot's map of the scenario as a boxes file: the site, then the obstacles it knows of.
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
@@ -12,13 +14,13 @@
 int main(int argc, char ** argv)
 {
   try {
-    std::string scenario, output, catalog, profile_path = site_testbed::data_dir() + "/robot/profile.yaml";
+    std::string scenario, output, known_map, catalog, profile_path = site_testbed::data_dir() + "/robot/profile.yaml";
     bool planar = false;
     for (int i = 1; i < argc; ++i) {
       const std::string a = argv[i];
-      if (a == "--profile" || a == "--catalog") {
+      if (a == "--profile" || a == "--catalog" || a == "--known-map") {
         if (i + 1 >= argc) throw std::invalid_argument(a + " needs a value");
-        (a == "--profile" ? profile_path : catalog) = argv[++i];
+        (a == "--profile" ? profile_path : a == "--catalog" ? catalog : known_map) = argv[++i];
       } else if (a == "--planar") {
         planar = true;
       } else if (!a.empty() && a[0] == '-') {
@@ -33,7 +35,9 @@ int main(int argc, char ** argv)
     }
     if (scenario.empty() || output.empty())
       throw std::invalid_argument(
-        "usage: testbed_export_model SCENARIO OUT.xml [--catalog CATALOG.yaml] [--profile PROFILE.yaml] [--planar]");
+        "usage: testbed_export_model SCENARIO OUT.xml [--known-map OUT.yaml] [--catalog CATALOG.yaml] "
+        "[--profile PROFILE.yaml] [--planar]");
+    if (known_map == output) throw std::invalid_argument("the model and the known map need two files");
     const auto profile = site_testbed::load_profile(profile_path);
     const site_testbed::Scenario s =
       (catalog.empty() ? site_testbed::ScenarioCatalog() : site_testbed::ScenarioCatalog(catalog)).get(scenario);
@@ -47,7 +51,8 @@ int main(int argc, char ** argv)
     out << xml;
     out.close();
     if (!out) throw std::runtime_error("cannot write " + output);
-    std::cout << scenario << " -> " << output << "\n";
+    if (!known_map.empty()) site_testbed::write_boxes(site_testbed::known_boxes(s), known_map);
+    std::cout << scenario << " -> " << output << (known_map.empty() ? "" : ", " + known_map) << "\n";
     return 0;
   } catch (const std::exception & e) {
     std::cerr << "testbed_export_model: " << e.what() << "\n";

@@ -11,6 +11,7 @@
 #include <string>
 
 #include <Eigen/Geometry>
+#include <yaml-cpp/yaml.h>
 
 #include "site_testbed/model_builder.hpp"
 #include "site_testbed/paths.hpp"
@@ -425,4 +426,108 @@ TEST(ModelBuilder, ExportedModelLoadsLikeTheComposedOne)
   for (int g = 0; g < composed->ngeom; ++g) EXPECT_TRUE(near(exported->geom_friction[3 * g], composed->geom_friction[3 * g])) << g;
   mj_deleteModel(exported);
   mj_deleteModel(composed);
+}
+
+TEST(Scenario, AKnownMapFileHoldsTheSiteAndTheKnownObstaclesOnly)
+{
+  const fs::path path = fs::temp_directory_path() / ("site_testbed_known_" + std::to_string(getpid()) + ".yaml");
+  const tb::Scenario s = catalog().get("showcase_nav");
+  const auto known = tb::known_boxes(s);
+  tb::write_boxes(known, path.string());
+  const YAML::Node root = YAML::LoadFile(path.string());
+  fs::remove(path);
+  EXPECT_EQ(root["frame_id"].as<std::string>(), "map");
+  const YAML::Node boxes = root["boxes"];
+  ASSERT_EQ(boxes.size(), known.size());
+  int tilted = 0;
+  for (std::size_t i = 0; i < known.size(); ++i) {
+    const tb::SceneBox & b = known[i];
+    EXPECT_EQ(boxes[i]["name"].as<std::string>(), b.name);
+    for (int k = 0; k < 3; ++k) {  // to the last bit: a planner that reads the file plans on the same map
+      EXPECT_EQ(boxes[i]["center"][k].as<double>(), b.center[k]) << b.name;
+      EXPECT_EQ(boxes[i]["size"][k].as<double>(), b.size[k]) << b.name;
+    }
+    EXPECT_EQ(boxes[i]["yaw"].as<double>(), b.yaw) << b.name;
+    const bool leans = b.roll != 0.0 || b.pitch != 0.0;
+    tilted += leans;
+    EXPECT_EQ(boxes[i]["roll"].IsDefined(), leans) << b.name;
+    EXPECT_EQ(boxes[i]["pitch"].IsDefined(), leans) << b.name;
+    if (leans) {
+      EXPECT_EQ(boxes[i]["roll"].as<double>(), b.roll) << b.name;
+      EXPECT_EQ(boxes[i]["pitch"].as<double>(), b.pitch) << b.name;
+    }
+  }
+  EXPECT_GT(tilted, 0) << "the tour has tilted passages";
+  int unknown = 0;
+  for (const tb::Obstacle & o : s.obstacles) {  // what the robot has to find with its lidar is not in the file
+    if (o.known) continue;
+    ++unknown;
+    for (const auto & box : boxes) EXPECT_NE(box["name"].as<std::string>(), o.box.name);
+  }
+  EXPECT_EQ(unknown, 2);
+}
+
+TEST(Scenario, ABoxesFileKeepsAnyName)
+{
+  const fs::path path = fs::temp_directory_path() / ("site_testbed_names_" + std::to_string(getpid()) + ".yaml");
+  tb::SceneBox box;
+  box.name = "a \"quoted\": name, #1";
+  box.size = {0.1, 1.0 / 3.0, 1e-7};
+  tb::write_boxes({box}, path.string());
+  const YAML::Node root = YAML::LoadFile(path.string());
+  EXPECT_EQ(root["boxes"][0]["name"].as<std::string>(), box.name);
+  EXPECT_EQ(root["boxes"][0]["size"][1].as<double>(), 1.0 / 3.0);
+  EXPECT_EQ(root["boxes"][0]["size"][2].as<double>(), 1e-7);
+  EXPECT_EQ(root["boxes"][0]["size"][2].Scalar(), "0.0000001") << "without an exponent, which PyYAML reads as text";
+  tb::write_boxes({}, path.string());
+  EXPECT_EQ(YAML::LoadFile(path.string())["boxes"].size(), 0u);
+  fs::remove(path);
+}
+
+TEST(Scenario, AWrittenMapIsASiteAgain)
+{
+  // the boxes of a scenario with leaning obstacles, written and read back as a site's own
+  const fs::path dir = fs::temp_directory_path() / ("site_testbed_again_" + std::to_string(getpid()));
+  fs::create_directories(dir);
+  const auto known = tb::known_boxes(catalog().get("tilt_gap_nav"));
+  tb::write_boxes(known, (dir / "boxes.yaml").string());
+  tb::Scenario s;
+  s.site_dir = dir.string();
+  const auto again = tb::load_site_boxes(s);
+  fs::remove_all(dir);
+  ASSERT_EQ(again.size(), known.size());
+  int leaning = 0;
+  for (std::size_t i = 0; i < known.size(); ++i) {
+    EXPECT_EQ(again[i].yaw, known[i].yaw);
+    EXPECT_EQ(again[i].roll, known[i].roll) << known[i].name;
+    EXPECT_EQ(again[i].pitch, known[i].pitch) << known[i].name;
+    leaning += known[i].roll != 0.0 || known[i].pitch != 0.0;
+  }
+  EXPECT_GT(leaning, 0);
+}
+
+TEST(Scenario, ABoxThatIsNotFiniteIsNotWritten)
+{
+  const fs::path path = fs::temp_directory_path() / ("site_testbed_nan_" + std::to_string(getpid()) + ".yaml");
+  tb::SceneBox box;
+  box.name = "lost";
+  box.size = {1, 1, 1};
+  box.center.y() = NAN;
+  try {
+    tb::write_boxes({box}, path.string());
+    FAIL() << "no exception";
+  } catch (const std::runtime_error & e) {
+    EXPECT_NE(std::string(e.what()).find("lost"), std::string::npos) << e.what();
+  }
+  EXPECT_FALSE(fs::exists(path));
+}
+
+TEST(Scenario, ABoxesFileThatCannotBeWrittenIsNamed)
+{
+  try {
+    tb::write_boxes({}, "/no_such_directory/known.yaml");
+    FAIL() << "no exception";
+  } catch (const std::runtime_error & e) {
+    EXPECT_NE(std::string(e.what()).find("/no_such_directory/known.yaml"), std::string::npos) << e.what();
+  }
 }

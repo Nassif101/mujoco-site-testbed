@@ -54,7 +54,8 @@ Use it from C++ without ROS (fast, repeatable runs), or through ROS 2 as a robot
   record runs and play them back.
 - **Tools.**
   - `testbed_replay`: drives the robot open loop from recorded or scripted commands.
-  - `testbed_export_model`: writes a scenario as one MJCF file for MuJoCo's `simulate`.
+  - `testbed_export_model`: writes a scenario as one MJCF file for MuJoCo's `simulate`, and with `--known-map` the
+    robot's map of it as a boxes file.
   - `tools/campaign.py`: runs a controller's tool over scenarios and seeds, tabulates the results, and finds where two
     runs part.
 - **A ROS 2 Jazzy bridge** with the arm's ros2_control hardware, a launch file and an RViz configuration.
@@ -267,7 +268,8 @@ v2_unknown_pallet_nav:
 ```
 
 - `known: false` marks an obstacle the robot's map does not have; the robot can only learn of it from the lidar.
-  `known_boxes()` gives the map that a planner would be given.
+  `known_boxes()` gives the map that a planner would be given; `testbed_export_model SCENARIO OUT.xml --known-map
+  OUT.yaml` writes it for one in another process.
 - Obstacles may also have `yaw`, `roll` and `pitch`.
 - Workers (`movers`) have a start, an end, a box size, a speed, the robot's trigger distance, a number of crossings
   and a pause between them.
@@ -308,7 +310,7 @@ from the working directory.
 
 ```bash
 mkdir -p my_site/sites/yard my_site/scenarios
-# my_site/sites/yard/boxes.yaml: boxes: [{name, center: [x, y, z], size: [x, y, z], yaw}, ...]
+# my_site/sites/yard/boxes.yaml: boxes: [{name, center: [x, y, z], size: [x, y, z], yaw, (roll, pitch)}, ...]
 python3 tools/generate_site_model.py my_site/sites/yard/boxes.yaml my_site/sites/yard/site.xml
 # my_site/scenarios/catalog.yaml: format: 1, site: yard, scenarios: {...} as in data/scenarios/catalog.yaml
 ./build/testbed_export_model my_scenario my_scenario.xml --catalog my_site/scenarios/catalog.yaml

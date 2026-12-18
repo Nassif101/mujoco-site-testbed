@@ -145,6 +145,8 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
   add_test(NAME example_drive_open_yard COMMAND testbed_replay ${CMAKE_CURRENT_SOURCE_DIR}/examples/drive_open_yard.json
            ${CMAKE_CURRENT_BINARY_DIR}/drive_open_yard.out.json)
   add_test(NAME example_export_model COMMAND testbed_export_model showcase_nav ${CMAKE_CURRENT_BINARY_DIR}/showcase_nav.xml)
+  add_test(NAME example_export_known_map COMMAND sh -c "$<TARGET_FILE:testbed_export_model> tilt_beam_nav tilt_beam.xml \
+--known-map tilt_beam.yaml && grep -q 'roll: 0' tilt_beam.yaml" WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
   add_test(NAME tool_rejects_an_unknown_scenario COMMAND testbed_export_model no_such_scenario ${CMAKE_CURRENT_BINARY_DIR}/x.xml)
   set_tests_properties(tool_rejects_an_unknown_scenario PROPERTIES PASS_REGULAR_EXPRESSION "no scenario no_such_scenario")
   # The campaign tool (needs pytest); the Python generators and the committed generated files (need PyYAML and NumPy

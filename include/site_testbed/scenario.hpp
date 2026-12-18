@@ -53,7 +53,8 @@ private:
 
 // data_dir()/sites/<site>/site.xml
 std::string site_model_path(const std::string & site);
-// The site's boxes (data_dir()/sites/<site>/boxes.yaml), in the file's order.
+// The site's boxes (data_dir()/sites/<site>/boxes.yaml: name, center, size, yaw, and roll and pitch where one leans), in
+// the file's order.
 std::vector<SceneBox> load_site_boxes(const std::string & site);
 // The same for a scenario's site, wherever its catalog found it (Scenario::site_dir; empty, for a scenario built in
 // code: data_dir()/sites/<site>).
@@ -63,6 +64,9 @@ std::vector<SceneBox> load_site_boxes(const Scenario & scenario);
 ScenarioSetup to_setup(const Scenario & scenario);
 // The robot's map: the site's boxes, then the scenario's known obstacles.
 std::vector<SceneBox> known_boxes(const Scenario & scenario);
+// Writes boxes as a boxes file, as a site's boxes.yaml: the robot's map for a planner in another process. Every number
+// reads back exactly. Throws std::runtime_error naming a box that is not finite or a file it cannot write.
+void write_boxes(const std::vector<SceneBox> & boxes, const std::string & path);
 // The scenario's arm pose in the profile's joint order. Throws std::runtime_error naming an unknown pose.
 Vec6 start_joints(const Scenario & scenario, const RobotProfile & profile);
 }  // namespace site_testbed

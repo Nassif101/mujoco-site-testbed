@@ -36,8 +36,8 @@ def model_name(boxes_path):
 
 
 def read_boxes(boxes_path):
-    """The boxes, checked: each needs a name, a centre and a size of three numbers (the size positive) and a yaw; names
-    are unique. ValueError names the file and the box."""
+    """The boxes, checked: each needs a name, a centre and a size of three numbers (the size positive) and a yaw, and
+    may have a roll and a pitch; names are unique. ValueError names the file and the box."""
     root = yaml.safe_load(Path(boxes_path).read_text())
     if not isinstance(root, dict) or not isinstance(root.get("boxes"), list):
         raise ValueError(f"{boxes_path}: needs a list `boxes`")
@@ -55,12 +55,20 @@ def read_boxes(boxes_path):
                 raise ValueError(f"{where}: '{key}' must list three numbers")
         if not all(math.isfinite(v) for v in box["center"] + box["size"]) or min(box["size"]) <= 0:
             raise ValueError(f"{where}: 'center' must be finite and 'size' positive")
-        if not isinstance(box["yaw"], (int, float)) or not math.isfinite(box["yaw"]):
-            raise ValueError(f"{where}: 'yaw' must be a number")
+        for key in ("yaw", "roll", "pitch"):
+            if not isinstance(box.get(key, 0), (int, float)) or not math.isfinite(box.get(key, 0)):
+                raise ValueError(f"{where}: '{key}' must be a number")
         if box["name"] in seen:
             raise ValueError(f"{where}: name {box['name']} twice")
         seen.add(box["name"])
     return root["boxes"]
+
+
+def quaternion(yaw, pitch, roll):
+    """(w, x, y, z) of Rz(yaw) Ry(pitch) Rx(roll)."""
+    cy, sy, cp, sp, cr, sr = (f(angle / 2) for angle in (yaw, pitch, roll) for f in (math.cos, math.sin))
+    return (cr * cp * cy + sr * sp * sy, sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy,
+            cr * cp * sy - sr * sp * cy)
 
 
 def generate_site(boxes_path, name=None):
@@ -83,10 +91,10 @@ def generate_site(boxes_path, name=None):
         '    <geom name="ground" type="plane" size="0 0 0.05" contype="8" conaffinity="4" group="0" rgba="0.45 0.42 0.38 1"/>',
     ]
     for box in boxes:
-        yaw = float(box["yaw"])
         pos = " ".join(num(v) for v in box["center"])
         size = " ".join(num(v / 2) for v in box["size"])
-        quat = " ".join(num(v) for v in (math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2)))
+        angles = (float(box.get(key, 0)) for key in ("yaw", "pitch", "roll"))
+        quat = " ".join(num(v + 0.0) for v in quaternion(*angles))  # + 0.0: no -0.0
         geom_name = quoteattr("site/" + box["name"])
         lines.append(f'    <geom name={geom_name} class="site" pos="{pos}" size="{size}" quat="{quat}"/>')
     lines += ["  </worldbody>", "</mujoco>", ""]

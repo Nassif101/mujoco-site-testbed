@@ -89,6 +89,30 @@ DOORS = [("DoorFrame105", 1.05, 2.10), ("DoorFrame130", 1.30, 2.10), ("DoorR4Fra
          ("DoorSFrame", 1.05, 2.10), ("DoorR1Frame", 1.30, 2.10)]  # the last two are yawed 90 degrees
 
 
+def test_a_leaning_box_keeps_its_roll_and_pitch(tmp_path):
+    # R = Rz(yaw) Ry(pitch) Rx(roll), as the scenarios' obstacles turn
+    path = tmp_path / "lean.yaml"
+    path.write_text("boxes:\n  - {name: b, center: [0, 0, 1], size: [1, 2, 0.2], yaw: 0.5, roll: 0.25, pitch: -0.1}\n"
+                    "  - {name: c, center: [0, 0, 1], size: [1, 2, 0.2], yaw: 0.5, pitch: 0.3}\n")
+    geoms = site_geoms(ET.fromstring(gsm.generate_site(path)))
+
+    def rotation(yaw, pitch, roll):
+        cy, sy, cp, sp, cr, sr = (f(a) for a in (yaw, pitch, roll) for f in (math.cos, math.sin))
+        return (np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]]) @ np.array([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]])
+                @ np.array([[1, 0, 0], [0, cr, -sr], [0, sr, cr]]))
+
+    def from_quat(w, x, y, z):
+        return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                         [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                         [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+    for name, angles in (("site/b", (0.5, -0.1, 0.25)), ("site/c", (0.5, 0.3, 0.0))):
+        assert np.allclose(from_quat(*floats(geoms[name].get("quat"))), rotation(*angles), atol=1e-12)
+    path.write_text("boxes:\n  - {name: b, center: [0, 0, 1], size: [1, 2, 0.2], yaw: 0, roll: steep}\n")
+    with pytest.raises(ValueError, match="box 0 .b.: 'roll'"):
+        gsm.read_boxes(path)
+
+
 @pytest.mark.parametrize("frame, opening, underside", DOORS)
 def test_door_fixtures(model, frame, opening, underside):
     geoms = {n.split("/")[-2] + "/" + n.split("/")[-1]: g for n, g in site_geoms(model).items()}
