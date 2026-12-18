@@ -17,6 +17,9 @@
       Where two runs part: the first State frame of their logs whose true base positions differ by more than the
       tolerance (or whose times differ), and the first goal whose result differs. Exit status: 0 when they do not
       part, else 1.
+
+A usage error, a batch or a log that cannot be read, and output that cannot be written (a full disk) end with exit
+status 2. A reader that leaves early (campaign.py table DIR | head) is no error.
 """
 import argparse
 import concurrent.futures
@@ -64,7 +67,7 @@ def percentile(values, q):
 
 
 def say(text, stream=None):
-    """A line for whoever watches the batch. Nobody watching any more (a closed pipe) is not an error."""
+    """A line for whoever watches. One that cannot be written does not stop the batch (see close_output)."""
     try:
         print(text, file=stream or sys.stdout, flush=True)
     except OSError:
@@ -345,18 +348,30 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         return args.function(args)
+    except BrokenPipeError:  # the reader of a table left (| head): it has what it wanted
+        return 0
     except (UsageError, ValueError, OSError) as error:
-        print(f"campaign.py: {error}", file=sys.stderr)
+        say(f"campaign.py: {error}", sys.stderr)
         return 2
 
 
-if __name__ == "__main__":
-    status = main()
+def close_output(status):
+    """Sends what is still to be printed and returns the exit status. A reader that left (a closed pipe) is not an
+    error; output that could not be written is one (2, unless the status already tells of another)."""
     for stream in (sys.stdout, sys.stderr):
+        if stream is None:  # closed before the start
+            continue
         try:
             stream.flush()
-        except OSError:  # its reader left: Python would fail on the unsent lines again at exit and change the status
-            null = os.open(os.devnull, os.O_WRONLY)
+        except OSError as error:
+            if not isinstance(error, BrokenPipeError):
+                say(f"campaign.py: {error}", sys.stderr)
+                status = status or 2
+            null = os.open(os.devnull, os.O_WRONLY)  # Python would fail on the unsent lines again at exit
             os.dup2(null, stream.fileno())
             os.close(null)
-    sys.exit(status)
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(close_output(main()))

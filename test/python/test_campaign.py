@@ -2,6 +2,7 @@
 are written here; one log is a run the test bed's runner wrote (test/data/run_open_yard)."""
 import csv
 import json
+import os
 import shlex
 import struct
 import subprocess
@@ -55,10 +56,13 @@ def write_summary(run_dir, reached, time_s=None, end="finished", clearance=0.5, 
     (run_dir / "summary.json").write_text(json.dumps(summary))
 
 
-# A stand-in for a controller's tool: writes a summary into its --out, or fails for seed 2 of scenario "b".
+# A stand-in for a controller's tool: writes a summary into its --out, or fails for seed 2 of scenario "b"; it takes
+# its time for scenario "slow".
 TOOL = """
-import json, pathlib, sys
+import json, pathlib, sys, time
 scenario, seed, out = sys.argv[1], int(sys.argv[2]), pathlib.Path(sys.argv[3])
+if scenario == "slow":
+    time.sleep(0.2)
 if scenario == "b" and seed == 2:
     sys.stderr.write("x" * 5000 + " the planner gave up\\n")
     sys.exit(3)
@@ -191,10 +195,10 @@ def test_run_records_a_run_whose_directory_cannot_be_made(tmp_path, monkeypatch)
 
 def test_run_keeps_its_record_and_status_when_its_reader_leaves(tmp_path):
     # campaign.py run ... | head -c 1: the progress lines go to a closed pipe; the runs, their record and the exit
-    # status stay
+    # status stay (the runs are slow, so three of them end after the reader left)
     out = tmp_path / "batch"
     process = subprocess.Popen([sys.executable, campaign.__file__, "run", "--command", tool_command(tmp_path),
-                                "--scenarios", "a", "--seeds", "1-4", "--out", str(out)],
+                                "--scenarios", "slow", "--seeds", "1-4", "--out", str(out)],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     process.stdout.read(1)
     process.stdout.close()
@@ -202,6 +206,52 @@ def test_run_keeps_its_record_and_status_when_its_reader_leaves(tmp_path):
     assert process.stderr.read() == b""
     runs = json.loads((out / "runs.json").read_text())["runs"]
     assert [(r["seed"], r["status"]) for r in runs] == [(1, 0), (2, 0), (3, 0), (4, 0)]
+
+
+def long_batch(root, scenarios):
+    """A batch whose table is far longer than a pipe holds (about 250 bytes a row)."""
+    for i in range(scenarios):
+        write_summary(root / f"s{i:04d}{'x' * 195}" / "seed_1", [True], [10.0])
+    return root
+
+
+def test_a_long_table_whose_reader_leaves_is_not_an_error(tmp_path):
+    # campaign.py table ... | head -c 1: the reader has what it wanted
+    process = subprocess.Popen([sys.executable, campaign.__file__, "table", str(long_batch(tmp_path / "batch", 800))],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    process.stdout.read(1)
+    process.stdout.close()
+    assert process.wait(timeout=60) == 0
+    assert process.stderr.read() == b""
+
+
+@pytest.mark.skipif(not os.path.exists("/dev/full"), reason="no /dev/full here")
+@pytest.mark.parametrize("scenarios", [1, 800])  # written when the tool ends; written while the table is printed
+def test_a_table_that_cannot_be_written_is_an_error(tmp_path, scenarios):
+    with open("/dev/full", "w") as full:
+        done = subprocess.run([sys.executable, campaign.__file__, "table", str(long_batch(tmp_path / "b", scenarios))],
+                              stdout=full, stderr=subprocess.PIPE, timeout=60)
+    assert done.returncode == 2
+    assert done.stderr.decode().count("campaign.py: ") == 1 and "No space left" in done.stderr.decode()
+    assert "Exception ignored" not in done.stderr.decode()
+
+
+@pytest.mark.skipif(not os.path.exists("/dev/full"), reason="no /dev/full here")
+def test_run_whose_progress_cannot_be_written_keeps_its_record_and_says_so(tmp_path):
+    out = tmp_path / "batch"
+    with open("/dev/full", "w") as full:
+        done = subprocess.run([sys.executable, campaign.__file__, "run", "--command", tool_command(tmp_path),
+                               "--scenarios", "a", "--seeds", "1-2", "--out", str(out)],
+                              stdout=full, stderr=subprocess.PIPE, timeout=60)
+    assert done.returncode == 2 and "No space left" in done.stderr.decode()
+    assert [r["status"] for r in json.loads((out / "runs.json").read_text())["runs"]] == [0, 0]
+
+
+def test_a_table_with_its_output_closed_from_the_start(tmp_path):
+    # campaign.py table DIR >&-
+    done = subprocess.run(["sh", "-c", 'exec "$0" "$@" >&-', sys.executable, campaign.__file__, "table",
+                           str(long_batch(tmp_path / "batch", 1))], stderr=subprocess.PIPE, timeout=60)
+    assert (done.returncode, done.stderr) == (0, b"")
 
 
 def test_run_refuses_a_template_without_its_fields(tmp_path, capsys):
