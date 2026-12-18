@@ -236,22 +236,59 @@ def test_a_table_that_cannot_be_written_is_an_error(tmp_path, scenarios):
     assert "Exception ignored" not in done.stderr.decode()
 
 
+UNBUFFERED = pytest.mark.parametrize("python", [[], ["-u"]])  # python -u writes every line at once
+
+
 @pytest.mark.skipif(not os.path.exists("/dev/full"), reason="no /dev/full here")
-def test_run_whose_progress_cannot_be_written_keeps_its_record_and_says_so(tmp_path):
+@UNBUFFERED
+def test_run_whose_progress_cannot_be_written_keeps_its_record_and_says_so(tmp_path, python):
     out = tmp_path / "batch"
     with open("/dev/full", "w") as full:
-        done = subprocess.run([sys.executable, campaign.__file__, "run", "--command", tool_command(tmp_path),
-                               "--scenarios", "a", "--seeds", "1-2", "--out", str(out)],
+        done = subprocess.run([sys.executable] + python + [campaign.__file__, "run", "--command",
+                               tool_command(tmp_path), "--scenarios", "a", "--seeds", "1-2", "--out", str(out)],
                               stdout=full, stderr=subprocess.PIPE, timeout=60)
-    assert done.returncode == 2 and "No space left" in done.stderr.decode()
+    assert done.returncode == 2
+    assert done.stderr.decode().count("campaign.py: ") == 1 and "No space left" in done.stderr.decode()
     assert [r["status"] for r in json.loads((out / "runs.json").read_text())["runs"]] == [0, 0]
 
 
-def test_a_table_with_its_output_closed_from_the_start(tmp_path):
+@pytest.mark.skipif(not os.path.exists("/dev/full"), reason="no /dev/full here")
+def test_help_that_cannot_be_written_is_an_error():
+    with open("/dev/full", "w") as full:
+        done = subprocess.run([sys.executable, campaign.__file__, "--help"], stdout=full, stderr=subprocess.PIPE,
+                              timeout=60)
+    assert done.returncode == 2
+    assert "No space left" in done.stderr.decode() and "Exception ignored" not in done.stderr.decode()
+
+
+@pytest.mark.parametrize("more", [[], ["--format", "csv"]])
+def test_a_table_with_its_output_closed_from_the_start(tmp_path, more):
     # campaign.py table DIR >&-
     done = subprocess.run(["sh", "-c", 'exec "$0" "$@" >&-', sys.executable, campaign.__file__, "table",
-                           str(long_batch(tmp_path / "batch", 1))], stderr=subprocess.PIPE, timeout=60)
+                           str(long_batch(tmp_path / "batch", 1))] + more, stderr=subprocess.PIPE, timeout=60)
     assert (done.returncode, done.stderr) == (0, b"")
+
+
+def test_an_error_with_nowhere_to_say_it_keeps_its_status(tmp_path):
+    # campaign.py table NOTHING 2>&-: the message does not go to the table's reader instead
+    done = subprocess.run(["sh", "-c", 'exec "$0" "$@" 2>&-', sys.executable, campaign.__file__, "table",
+                           str(tmp_path / "nothing")], stdout=subprocess.PIPE, timeout=60)
+    assert (done.returncode, done.stdout) == (2, b"")
+
+
+@UNBUFFERED
+def test_diverge_keeps_its_status_when_nobody_reads_it(tmp_path, python):
+    poses = [(0.1 * k, 0.0, 0.0) for k in range(10)]
+    write_log(tmp_path / "a" / "run.mmlog", poses)
+    write_log(tmp_path / "b" / "run.mmlog", [(x, y + 0.5, yaw) for x, y, yaw in poses])
+    reader, writer = os.pipe()
+    os.close(reader)  # a pipe whose reader has left
+    try:
+        done = subprocess.run([sys.executable] + python + [campaign.__file__, "diverge", str(tmp_path / "a"),
+                               str(tmp_path / "b")], stdout=writer, stderr=subprocess.PIPE, timeout=60)
+    finally:
+        os.close(writer)
+    assert (done.returncode, done.stderr) == (1, b"")
 
 
 def test_run_refuses_a_template_without_its_fields(tmp_path, capsys):

@@ -18,12 +18,14 @@
       tolerance (or whose times differ), and the first goal whose result differs. Exit status: 0 when they do not
       part, else 1.
 
-A usage error, a batch or a log that cannot be read, and output that cannot be written (a full disk) end with exit
-status 2. A reader that leaves early (campaign.py table DIR | head) is no error.
+A usage error and a batch or a log that cannot be read end with exit status 2. So does output that cannot be written
+(a full disk) where the status would have been 0. A reader that leaves early (campaign.py table DIR | head) is no
+error.
 """
 import argparse
 import concurrent.futures
 import csv
+import io
 import json
 import math
 import os
@@ -66,12 +68,21 @@ def percentile(values, q):
     return ordered[low] + (at - low) * (ordered[high] - ordered[low])
 
 
-def say(text, stream=None):
-    """A line for whoever watches. One that cannot be written does not stop the batch (see close_output)."""
+unwritten = []  # the failures to write a line, other than to a reader that left
+
+
+def say(text, to="stdout", end="\n"):
+    """Every line this tool writes. One that cannot be written never stops the work: a reader that left (a closed
+    pipe) is no error, and any other failure is kept for close_output."""
+    stream = getattr(sys, to)
+    if stream is None:  # closed before the start
+        return
     try:
-        print(text, file=stream or sys.stdout, flush=True)
-    except OSError:
+        print(text, end=end, file=stream, flush=True)
+    except BrokenPipeError:
         pass
+    except OSError as error:
+        unwritten.append(error)
 
 
 def parse_seeds(text):
@@ -146,7 +157,7 @@ def command_run(args):
         record["interrupted"] = True
     (out / "runs.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     if interrupted:
-        say("campaign.py: interrupted", sys.stderr)
+        say("campaign.py: interrupted", "stderr")
         return 130
     return 0 if all(run["status"] == 0 for run in runs) else 1
 
@@ -213,21 +224,23 @@ def command_table(args):
     if not rows:
         raise UsageError(f"{root}: no runs (expected <scenario>/seed_<n>/summary.json)")
     if args.format == "csv":
-        table = csv.writer(sys.stdout, lineterminator="\n")
+        text = io.StringIO()
+        table = csv.writer(text, lineterminator="\n")
         table.writerow(["scenario", "runs", "ends", "reached", "wilson_lo", "wilson_hi", "time_median_s", "time_p90_s",
                         "min_clearance_m", "min_worker_m", "contact_steps"])
         for r in rows:
             table.writerow([r["scenario"], r["runs"], r["ends"], r["reached"], number(r["wilson"][0], 3),
                             number(r["wilson"][1], 3), number(r["time_median_s"], 2), number(r["time_p90_s"], 2),
                             number(r["min_clearance_m"], 3), number(r["min_worker_m"], 3), r["contact_steps"]])
+        say(text.getvalue(), end="")
         return 0
-    print("| scenario | runs | ends | reached (95 % interval) | time median (s) | time p90 (s) | clearance (m) | "
+    say("| scenario | runs | ends | reached (95 % interval) | time median (s) | time p90 (s) | clearance (m) | "
           "to workers (m) | contact steps |")
-    print("|---|---|---|---|---|---|---|---|---|")
+    say("|---|---|---|---|---|---|---|---|---|")
     for r in rows:
         interval = f"{r['reached']}/{r['runs']} [{r['wilson'][0]:.3f}, {r['wilson'][1]:.3f}]"
         ends = r["ends"].replace("|", "\\|")
-        print(f"| {r['scenario']} | {r['runs']} | {ends} | {interval} | {number(r['time_median_s'], 2)} | "
+        say(f"| {r['scenario']} | {r['runs']} | {ends} | {interval} | {number(r['time_median_s'], 2)} | "
               f"{number(r['time_p90_s'], 2)} | {number(r['min_clearance_m'], 3)} | {number(r['min_worker_m'], 3)} | "
               f"{r['contact_steps']} |")
     return 0
@@ -296,33 +309,33 @@ def command_diverge(args):
     parted = False
     for k, (sa, sb) in enumerate(zip(states_a, states_b)):
         if abs(sa["t"] - sb["t"]) > 1e-9:  # the runs step differently: their frames are not at the same times
-            print(f"frame {k} is at t = {sa['t']:.3f} s in A and at t = {sb['t']:.3f} s in B")
+            say(f"frame {k} is at t = {sa['t']:.3f} s in A and at t = {sb['t']:.3f} s in B")
             parted = True
             break
         apart = math.hypot(sa["true"][0] - sb["true"][0], sa["true"][1] - sb["true"][1])
         if apart > args.tolerance_m:
-            print(f"first parting frame: {k} at t = {sa['t']:.3f} s ({apart:.4f} m apart)")
+            say(f"first parting frame: {k} at t = {sa['t']:.3f} s ({apart:.4f} m apart)")
             parted = True
             break
     if not parted:
-        print(f"no parting frame in {min(len(states_a), len(states_b))} frames (tolerance {args.tolerance_m} m)")
+        say(f"no parting frame in {min(len(states_a), len(states_b))} frames (tolerance {args.tolerance_m} m)")
     if len(states_a) != len(states_b):
         (short, n), (long, m) = sorted((("A", len(states_a)), ("B", len(states_b))), key=lambda e: e[1])
-        print(f"{short} ends after {n} frames, {long} has {m}")
+        say(f"{short} ends after {n} frames, {long} has {m}")
         parted = True
     goals_a = read_summary(a / "summary.json")["goals"] if (a / "summary.json").exists() else None
     goals_b = read_summary(b / "summary.json")["goals"] if (b / "summary.json").exists() else None
     if goals_a is None or goals_b is None:
-        print("no summary.json in " + " and ".join(n for n, g in (("A", goals_a), ("B", goals_b)) if g is None))
+        say("no summary.json in " + " and ".join(n for n, g in (("A", goals_a), ("B", goals_b)) if g is None))
         return 1 if parted else 0
     if len(goals_a) != len(goals_b):
-        print(f"A has {len(goals_a)} goals, B has {len(goals_b)}")
+        say(f"A has {len(goals_a)} goals, B has {len(goals_b)}")
         return 1
     for i, (ga, gb) in enumerate(zip(goals_a, goals_b)):
         if ga != gb:
-            print(f"goal {i}: {goal_text(ga)} in A, {goal_text(gb)} in B")
+            say(f"goal {i}: {goal_text(ga)} in A, {goal_text(gb)} in B")
             return 1
-    print("the goal results are the same")
+    say("the goal results are the same")
     return 1 if parted else 0
 
 
@@ -348,30 +361,34 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         return args.function(args)
-    except BrokenPipeError:  # the reader of a table left (| head): it has what it wanted
-        return 0
     except (UsageError, ValueError, OSError) as error:
-        say(f"campaign.py: {error}", sys.stderr)
+        say(f"campaign.py: {error}", "stderr")
         return 2
 
 
 def close_output(status):
-    """Sends what is still to be printed and returns the exit status. A reader that left (a closed pipe) is not an
-    error; output that could not be written is one (2, unless the status already tells of another)."""
+    """Sends what is still to be written and returns the exit status: output that could not be written is an error
+    (2, unless the status already tells of another); a reader that left is not."""
     for stream in (sys.stdout, sys.stderr):
-        if stream is None:  # closed before the start
+        if stream is None:
             continue
         try:
             stream.flush()
         except OSError as error:
             if not isinstance(error, BrokenPipeError):
-                say(f"campaign.py: {error}", sys.stderr)
-                status = status or 2
+                unwritten.append(error)
             null = os.open(os.devnull, os.O_WRONLY)  # Python would fail on the unsent lines again at exit
             os.dup2(null, stream.fileno())
             os.close(null)
+    if unwritten:
+        say(f"campaign.py: {unwritten[0]}", "stderr")
+        return status or 2
     return status
 
 
 if __name__ == "__main__":
-    sys.exit(close_output(main()))
+    try:
+        ended = main()
+    except SystemExit as leave:  # the argument parser's own end: its help, or a usage error
+        ended = leave.code
+    sys.exit(close_output(ended))
