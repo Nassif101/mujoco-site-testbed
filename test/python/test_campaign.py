@@ -4,6 +4,7 @@ import csv
 import json
 import shlex
 import struct
+import subprocess
 import sys
 import zlib
 from pathlib import Path
@@ -158,7 +159,11 @@ def test_run_interrupted_keeps_the_finished_runs(tmp_path, monkeypatch):
             raise KeyboardInterrupt
         return run_one(tokens, scenario, seed, out)
 
+    def closed(*args, **kwargs):  # and nobody reads what it says about it (| head, gone by now)
+        raise BrokenPipeError(32, "Broken pipe")
+
     monkeypatch.setattr(campaign, "run_one", interrupted_at_seed_2)
+    monkeypatch.setattr(campaign, "print", closed, raising=False)
     status, out = run_batch(tmp_path, "a", "1-4")
     assert status == 130
     record = json.loads((out / "runs.json").read_text())
@@ -184,16 +189,19 @@ def test_run_records_a_run_whose_directory_cannot_be_made(tmp_path, monkeypatch)
     assert "Permission denied" in runs[1]["stderr"]
 
 
-def test_run_keeps_its_record_when_nobody_reads_its_progress(tmp_path, monkeypatch):
-    # the progress lines go to a pipe that was closed (campaign.py run ... | head -1): the runs and their record stay
-    def closed(*args, **kwargs):
-        raise BrokenPipeError(32, "Broken pipe")
-
-    monkeypatch.setattr(campaign, "print", closed, raising=False)
-    status, out = run_batch(tmp_path, "a", "1-3")
-    assert status == 0
+def test_run_keeps_its_record_and_status_when_its_reader_leaves(tmp_path):
+    # campaign.py run ... | head -c 1: the progress lines go to a closed pipe; the runs, their record and the exit
+    # status stay
+    out = tmp_path / "batch"
+    process = subprocess.Popen([sys.executable, campaign.__file__, "run", "--command", tool_command(tmp_path),
+                                "--scenarios", "a", "--seeds", "1-4", "--out", str(out)],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    process.stdout.read(1)
+    process.stdout.close()
+    assert process.wait(timeout=60) == 0
+    assert process.stderr.read() == b""
     runs = json.loads((out / "runs.json").read_text())["runs"]
-    assert [(r["seed"], r["status"]) for r in runs] == [(1, 0), (2, 0), (3, 0)]
+    assert [(r["seed"], r["status"]) for r in runs] == [(1, 0), (2, 0), (3, 0), (4, 0)]
 
 
 def test_run_refuses_a_template_without_its_fields(tmp_path, capsys):

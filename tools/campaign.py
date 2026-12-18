@@ -23,6 +23,7 @@ import concurrent.futures
 import csv
 import json
 import math
+import os
 import re
 import shlex
 import struct
@@ -62,6 +63,14 @@ def percentile(values, q):
     return ordered[low] + (at - low) * (ordered[high] - ordered[low])
 
 
+def say(text, stream=None):
+    """A line for whoever watches the batch. Nobody watching any more (a closed pipe) is not an error."""
+    try:
+        print(text, file=stream or sys.stdout, flush=True)
+    except OSError:
+        pass
+
+
 def parse_seeds(text):
     """'1-5', '1,3,7' or '1-3,7': the seeds in the order given."""
     seeds = []
@@ -90,11 +99,7 @@ def run_one(tokens, scenario, seed, out):
     except (OSError, ValueError) as error:  # its directory could not be made, or the command not started
         record["status"] = None
         record["stderr"] = str(error)
-    try:
-        print(f"{scenario} seed {seed}: " + ("not started" if record["status"] is None else f"exit {record['status']}"),
-              flush=True)
-    except OSError:  # nobody reads the progress lines any more (a closed pipe): the batch goes on
-        pass
+    say(f"{scenario} seed {seed}: " + ("not started" if record["status"] is None else f"exit {record['status']}"))
     return record
 
 
@@ -136,9 +141,9 @@ def command_run(args):
     record = {"command": args.command, "runs": runs}
     if interrupted:
         record["interrupted"] = True
-        print("campaign.py: interrupted", file=sys.stderr)
     (out / "runs.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     if interrupted:
+        say("campaign.py: interrupted", sys.stderr)
         return 130
     return 0 if all(run["status"] == 0 for run in runs) else 1
 
@@ -346,4 +351,12 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    status = main()
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except OSError:  # its reader left: Python would fail on the unsent lines again at exit and change the status
+            null = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(null, stream.fileno())
+            os.close(null)
+    sys.exit(status)
