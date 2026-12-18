@@ -79,15 +79,15 @@ def parse_seeds(text):
 
 
 def run_one(tokens, scenario, seed, out):
-    out.mkdir(parents=True, exist_ok=True)
     values = dict(zip(FIELDS, (scenario, str(seed), str(out))))
     command = [re.sub("|".join(map(re.escape, FIELDS)), lambda field: values[field.group()], token) for token in tokens]
     record = {"scenario": scenario, "seed": seed, "out": str(out)}
     try:
+        out.mkdir(parents=True, exist_ok=True)
         done = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False)
         record["status"] = done.returncode
         record["stderr"] = done.stderr.decode(errors="replace")[-STDERR_TAIL:]
-    except OSError as error:  # the command could not be started
+    except (OSError, ValueError) as error:  # its directory could not be made, or the command not started
         record["status"] = None
         record["stderr"] = f"{command[0]}: {error}"
     print(f"{scenario} seed {seed}: " + ("not started" if record["status"] is None else f"exit {record['status']}"),

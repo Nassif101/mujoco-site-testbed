@@ -40,10 +40,10 @@ public:
   SimRobot(Plant & plant, std::function<void()> on_step);
   // The time of state(). In real time state() is the newest 20 ms snapshot the last step() took.
   double time() const;
-  // The plant's clock, from any thread. Lockstep: time(). In real time it runs on by itself while the controller
-  // works, and a command takes effect when it is handed over: stamp a command with now(), and start an arm trajectory
-  // (ArmReference::start_time) at now() too. One that starts at time() is already under way by the controller's
-  // latency when the plant gets it.
+  // The plant's clock. Lockstep: time(), on the controller's thread. In real time, from any thread: it runs on by
+  // itself while the controller works, and a command takes effect when it is handed over: stamp a command with
+  // now(), and start an arm trajectory (ArmReference::start_time) at now() too. One that starts at time() is already
+  // under way by the controller's latency when the plant gets it.
   double now() const;
   bool realtime() const;  // the run is in real time (RunOptions::realtime)
   // In real time: the 20 ms cycles the last step() moved state() on by (more than 1: the controller was late, and the

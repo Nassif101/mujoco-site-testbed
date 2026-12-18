@@ -167,6 +167,23 @@ def test_run_interrupted_keeps_the_finished_runs(tmp_path, monkeypatch):
     assert seeds[0] == 1 and 2 not in seeds and all(r["status"] == 0 for r in record["runs"])
 
 
+def test_run_records_a_run_whose_directory_cannot_be_made(tmp_path, monkeypatch):
+    # that run is recorded as not started, and the batch goes on
+    mkdir = campaign.Path.mkdir
+
+    def blocked(self, *args, **kwargs):
+        if self.name == "seed_2" and self.parent.name == "a":
+            raise PermissionError(13, "Permission denied", str(self))
+        return mkdir(self, *args, **kwargs)
+
+    monkeypatch.setattr(campaign.Path, "mkdir", blocked)
+    status, out = run_batch(tmp_path, "a", "1-3")
+    assert status == 1
+    runs = json.loads((out / "runs.json").read_text())["runs"]
+    assert [(r["seed"], r["status"]) for r in runs] == [(1, 0), (2, None), (3, 0)]
+    assert "Permission denied" in runs[1]["stderr"]
+
+
 def test_run_refuses_a_template_without_its_fields(tmp_path, capsys):
     assert campaign.main(["run", "--command", "tool {scenario} {out}", "--scenarios", "a", "--seeds", "1",
                           "--out", str(tmp_path / "x")]) == 2
