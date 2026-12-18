@@ -89,9 +89,12 @@ def run_one(tokens, scenario, seed, out):
         record["stderr"] = done.stderr.decode(errors="replace")[-STDERR_TAIL:]
     except (OSError, ValueError) as error:  # its directory could not be made, or the command not started
         record["status"] = None
-        record["stderr"] = f"{command[0]}: {error}"
-    print(f"{scenario} seed {seed}: " + ("not started" if record["status"] is None else f"exit {record['status']}"),
-          flush=True)
+        record["stderr"] = str(error)
+    try:
+        print(f"{scenario} seed {seed}: " + ("not started" if record["status"] is None else f"exit {record['status']}"),
+              flush=True)
+    except OSError:  # nobody reads the progress lines any more (a closed pipe): the batch goes on
+        pass
     return record
 
 

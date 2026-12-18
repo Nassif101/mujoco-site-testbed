@@ -184,6 +184,18 @@ def test_run_records_a_run_whose_directory_cannot_be_made(tmp_path, monkeypatch)
     assert "Permission denied" in runs[1]["stderr"]
 
 
+def test_run_keeps_its_record_when_nobody_reads_its_progress(tmp_path, monkeypatch):
+    # the progress lines go to a pipe that was closed (campaign.py run ... | head -1): the runs and their record stay
+    def closed(*args, **kwargs):
+        raise BrokenPipeError(32, "Broken pipe")
+
+    monkeypatch.setattr(campaign, "print", closed, raising=False)
+    status, out = run_batch(tmp_path, "a", "1-3")
+    assert status == 0
+    runs = json.loads((out / "runs.json").read_text())["runs"]
+    assert [(r["seed"], r["status"]) for r in runs] == [(1, 0), (2, 0), (3, 0)]
+
+
 def test_run_refuses_a_template_without_its_fields(tmp_path, capsys):
     assert campaign.main(["run", "--command", "tool {scenario} {out}", "--scenarios", "a", "--seeds", "1",
                           "--out", str(tmp_path / "x")]) == 2
