@@ -45,6 +45,7 @@ public:
   // (ArmReference::start_time) at now() too. One that starts at time() is already under way by the controller's
   // latency when the plant gets it.
   double now() const;
+  bool realtime() const;  // the run is in real time (RunOptions::realtime)
   // In real time: the 20 ms cycles the last step() moved state() on by (more than 1: the controller was late, and the
   // cycles between were skipped). Lockstep: 1.
   long cycles_advanced() const;
@@ -85,6 +86,7 @@ public:
   virtual bool cycle(SimRobot & robot) = 0;
   // After the last cycle, however the run ended (also after an error), before record(), with the robot still there.
   // A controller with threads of its own that read the robot stops them here: the robot is gone when the run returns.
+  // It must not step the robot (in real time the simulator has stopped: step() throws std::logic_error).
   virtual void end() {}
   virtual nlohmann::json record() const { return nlohmann::json::object(); }  // into summary.json's "controller"
 };

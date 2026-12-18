@@ -294,7 +294,7 @@ class NeverReturns : public tb::Controller
 {
 public:
   std::string name() const override { return "never_returns"; }
-  void start(const tb::Scenario &, tb::SimRobot &) override {}
+  void start(const tb::Scenario &, tb::SimRobot & robot) override { realtime = robot.realtime(); }
   bool cycle(tb::SimRobot & robot) override
   {
     for (;;) {
@@ -307,6 +307,7 @@ public:
     }
   }
   long steps = 0;
+  bool realtime = true;
 };
 }  // namespace
 
@@ -321,6 +322,7 @@ TEST(Runner, TimeLimitEndsAControllerThatNeverReturns)
   const tb::RunResult r = tb::run_scenario(o, controller);
   EXPECT_EQ(r.end, "time limit");
   EXPECT_EQ(controller.steps, 150) << "the step at the limit is refused";
+  EXPECT_FALSE(controller.realtime);
   const json summary = json::parse(std::ifstream(o.out_dir + "/summary.json"));
   EXPECT_EQ(summary.at("end"), "time limit");
   EXPECT_NEAR(summary.at("time_s").get<double>(), 3.0, 1e-9);

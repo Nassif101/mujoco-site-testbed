@@ -466,7 +466,11 @@ class Slow : public tb::Controller
 public:
   Slow(double drive_s, int work_ms) : drive_s_(drive_s), work_ms_(work_ms) {}
   std::string name() const override { return "slow"; }
-  void start(const tb::Scenario &, tb::SimRobot & robot) override { x0_ = robot.state().base.x; }
+  void start(const tb::Scenario &, tb::SimRobot & robot) override
+  {
+    x0_ = robot.state().base.x;
+    realtime = robot.realtime();
+  }
   bool cycle(tb::SimRobot & robot) override
   {
     if (robot.time() >= drive_s_) return false;
@@ -484,6 +488,7 @@ public:
   }
   long steps = 0, missed = 0, most = 0;
   double driven = 0.0;
+  bool realtime = false;
 
 private:
   double drive_s_, x0_ = 0.0;
@@ -522,6 +527,7 @@ TEST(RealtimeRunner, SlowControllerMissesCycles)
   o.out_dir = (fs::temp_directory_path() / ("site_testbed_realtime_" + std::to_string(::getpid()))).string();
   const tb::RunResult r = tb::run_scenario(o, controller);
   EXPECT_EQ(r.end, "finished");
+  EXPECT_TRUE(controller.realtime);
   EXPECT_GE(controller.most, 3) << "70 ms of work spans more than three 20 ms cycles";
   EXPECT_GT(controller.missed, controller.steps) << "more cycles missed than taken";
   EXPECT_EQ(r.missed_cycles, controller.missed);

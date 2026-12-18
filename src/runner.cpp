@@ -78,6 +78,7 @@ SimRobot::SimRobot(Plant & plant, std::function<void()> on_step, RealtimePlant *
 // changes (the profile, the mode).
 double SimRobot::time() const { return state().t; }
 double SimRobot::now() const { return realtime_ ? realtime_->now() : plant_.state().t; }
+bool SimRobot::realtime() const { return realtime_ != nullptr; }
 long SimRobot::cycles_advanced() const { return realtime_ ? realtime_->cycles_advanced() : 1; }
 const PlantState & SimRobot::state() const { return realtime_ ? realtime_->state() : plant_.state(); }
 bool SimRobot::base_at_rest() const { return realtime_ ? realtime_->base_at_rest() : plant_.base_at_rest(); }
