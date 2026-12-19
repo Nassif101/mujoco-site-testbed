@@ -8,12 +8,12 @@
 #include <random>
 #include <stdexcept>
 
-#include "site_testbed/frames.hpp"
 #include "site_testbed/paths.hpp"
 #include "site_testbed/plant.hpp"
 #include "site_testbed/run_log.hpp"
 
 #include "realtime.hpp"
+#include "session_frames.hpp"
 
 namespace site_testbed
 {
@@ -24,48 +24,12 @@ using nlohmann::json;
 constexpr double kIdleStepS = 0.02;      // the step the runner takes for a cycle that took none
 constexpr double kWorkerRangeM = 6.0;    // a worker's distances are measured within this of the base
 
-std::vector<float> floats(std::initializer_list<double> head, const Vec6 & tail)
-{
-  std::vector<float> out;
-  for (const double v : head) out.push_back(static_cast<float>(v));
-  for (int i = 0; i < 6; ++i) out.push_back(static_cast<float>(tail(i)));
-  return out;
-}
-
-std::string site_checksum(const Plant & plant)
-{
-  const int id = mj_name2id(plant.model(), mjOBJ_TEXT, "site_checksum");
-  return id < 0 ? "" : std::string(plant.model()->text_data + plant.model()->text_adr[id]);
-}
-
-json pose_json(const Pose2 & p) { return {p.x, p.y, p.yaw}; }
-
-// The run's header: the scenario's world beyond the site, the start and the goals.
 // What reproduces a run besides the controller.
 json run_options(const RunOptions & o, const std::string & catalog, double limit)
 {
   return {{"catalog", catalog}, {"seed", o.seed}, {"mode", o.mode == PlantMode::Realistic ? "realistic" : "ideal"},
           {"perturb_start", o.perturb_start}, {"lidar", o.lidar}, {"realtime", o.realtime}, {"goal_xy_m", o.goal_xy_m},
           {"goal_yaw_rad", o.goal_yaw_rad}, {"time_limit_s", limit}};
-}
-
-json hello(const Scenario & s, const json & options, const std::string & controller, const Pose2 & start,
-           const std::string & checksum)
-{
-  json boxes = json::array(), movers = json::array(), goals = json::array();
-  for (const Obstacle & ob : s.obstacles) {
-    const SceneBox & b = ob.box;
-    boxes.push_back({{"name", b.name}, {"center", {b.center.x(), b.center.y(), b.center.z()}},
-                     {"size", {b.size.x(), b.size.y(), b.size.z()}}, {"rpy", {b.roll, b.pitch, b.yaw}},
-                     {"known", ob.known}});
-  }
-  for (const MoverSpec & m : s.movers) movers.push_back({{"name", m.name}, {"size", {m.size.x(), m.size.y(), m.size.z()}}});
-  for (const Pose2 & g : s.goals) goals.push_back(pose_json(g));
-  json out = {{"schema", kSchemaVersion}, {"scenario", s.name}, {"site", s.site}, {"site_checksum", checksum},
-              {"controller", controller}, {"start", pose_json(start)}, {"goals", goals}, {"boxes", boxes},
-              {"movers", movers}, {"layout", "true x y yaw q; measured x y yaw q; measured v omega qd"}};
-  out.update(options);
-  return out;
 }
 }  // namespace
 
@@ -123,8 +87,8 @@ RunResult run_scenario(const RunOptions & o, Controller & controller)
   if (o.lidar) plant.enable_lidar();
   const double limit = o.time_limit_s > 0.0 ? o.time_limit_s
                                             : s.timeout_s * static_cast<double>(std::max<std::size_t>(1, s.goals.size())) + 10.0;
-  const std::string checksum = site_checksum(plant);
   const json options = run_options(o, catalog.path(), limit);
+  const json header = run_header(s, plant, start, options, controller.name());
 
   RunResult result;
   result.goals.resize(s.goals.size());
@@ -132,7 +96,7 @@ RunResult run_scenario(const RunOptions & o, Controller & controller)
   std::unique_ptr<RunLogWriter> log;
   if (!o.out_dir.empty()) {
     std::filesystem::create_directories(o.out_dir);
-    log = std::make_unique<RunLogWriter>(o.out_dir + "/run.mmlog", hello(s, options, controller.name(), start, checksum));
+    log = std::make_unique<RunLogWriter>(o.out_dir + "/run.mmlog", header);
   }
 
   // After every step: the ground truth, summed into the run and the goal of the moment; the workers' distances; a
@@ -170,17 +134,7 @@ RunResult run_scenario(const RunOptions & o, Controller & controller)
         w.min_panel_m = std::min(w.min_panel_m, clearances[i].panel_m);
       }
     }
-    if (log) {
-      const PlantState & m = plant.state();
-      json movers = json::array();
-      for (const auto & [name, p] : plant.mover_positions()) movers.push_back({name, p.x(), p.y()});
-      log->write(encode(FrameType::State,
-                        {{"t", now.t}, {"goal", goal}, {"contacts", truth.contacts.size()},
-                         {"min_clearance_m", std::isfinite(truth.min_clearance_m) ? json(truth.min_clearance_m) : json()},
-                         {"movers", movers}},
-                        {floats({now.base.x, now.base.y, now.base.yaw}, now.q), floats({m.base.x, m.base.y, m.base.yaw}, m.q),
-                         floats({m.v, m.omega}, m.qd)}));
-    }
+    if (log) log->write(state_frame(plant, truth, {{"goal", goal}}));
   };
 
   std::unique_ptr<RealtimePlant> realtime;  // after what `observe` writes: it ends first
@@ -255,7 +209,7 @@ RunResult run_scenario(const RunOptions & o, Controller & controller)
                          {"contact_steps", w.contact_steps}});
     json summary = {{"scenario", s.name}, {"controller", record}, {"goals", goals}, {"workers", workers},
                     {"min_clearance_m", result.min_clearance_m}, {"contact_steps", result.contact_steps},
-                    {"end", result.end}, {"time_s", plant.state().t}, {"site_checksum", checksum}};
+                    {"end", result.end}, {"time_s", plant.state().t}, {"site_checksum", header.at("site_checksum")}};
     if (o.realtime) summary["missed_cycles"] = result.missed_cycles;
     summary.update(options);
     std::ofstream(o.out_dir + "/summary.json") << summary.dump(2) << "\n";
