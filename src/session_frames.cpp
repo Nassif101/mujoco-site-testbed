@@ -60,8 +60,7 @@ json run_header(const Scenario & s, const Plant & plant, const Pose2 & start, co
   return out;
 }
 
-std::string session_hello(const Scenario & s, const Plant & plant, const Pose2 & start, const json & options,
-                          const json & controller)
+json session_header(const Scenario & s, const Plant & plant, const Pose2 & start, const json & options, const json & controller)
 {
   json header = run_header(s, plant, start, options, controller);
   json site = json::array(), reserved = json::array();
@@ -70,7 +69,7 @@ std::string session_hello(const Scenario & s, const Plant & plant, const Pose2 &
     reserved.push_back({{"name", "reserved/" + std::to_string(i)}, {"size", vector_json(kReservedSize)}});
   header["site_boxes"] = std::move(site);
   header["reserved"] = std::move(reserved);
-  return encode(FrameType::Hello, header, {});
+  return header;
 }
 
 std::string state_frame(const Plant & plant, const GroundTruth & truth, const json & extra)
@@ -79,7 +78,7 @@ std::string state_frame(const Plant & plant, const GroundTruth & truth, const js
   const PlantState & seen = plant.state();
   json movers = json::array(), bodies = json::array();
   for (const auto & [name, p] : plant.mover_positions()) movers.push_back({name, p.x(), p.y()});
-  for (const auto & b : plant.reserved_positions()) bodies.push_back({b.name, b.x, b.y, b.yaw});
+  for (const auto & b : plant.reserved_positions()) bodies.push_back({b.name, b.x, b.y, b.z, b.yaw});
   json header = {{"t", now.t}, {"contacts", truth.contacts.size()},
                  {"min_clearance_m", std::isfinite(truth.min_clearance_m) ? json(truth.min_clearance_m) : json()},
                  {"movers", movers}};

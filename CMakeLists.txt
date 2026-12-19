@@ -36,7 +36,7 @@ file(RELATIVE_PATH lib_to_data ${CMAKE_INSTALL_FULL_LIBDIR} ${CMAKE_INSTALL_FULL
 add_library(site_testbed SHARED
   src/paths.cpp src/frames.cpp src/run_log.cpp src/pacer.cpp src/movers.cpp src/base_drive.cpp src/arm_servo.cpp
   src/robot_profile.cpp src/model_builder.cpp src/lidar.cpp src/plant.cpp src/replay.cpp src/scenario.cpp src/runner.cpp
-  src/realtime.cpp src/session_frames.cpp src/stream_server.cpp)
+  src/realtime.cpp src/session_frames.cpp src/stream_server.cpp src/live.cpp)
 target_include_directories(site_testbed PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 target_link_libraries(site_testbed
@@ -116,7 +116,7 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
   set(site_dir ${CMAKE_CURRENT_SOURCE_DIR}/data/sites/construction_site_v2)
   file(SHA256 ${site_dir}/boxes.yaml boxes_sha256)
   foreach(name paths frames movers base_drive robot_profile arm_servo plant_ideal plant_realistic plant_wheels lidar
-               site_model site replay reference scenario runner realtime_runner session_frames stream_server)
+               site_model site replay reference scenario runner realtime_runner session_frames stream_server live)
     add_executable(test_${name} test/test_${name}.cpp)
     # mid360: the lidar tests read the scan pattern's directions for their expected ranges
     target_link_libraries(test_${name} PRIVATE site_testbed mid360 GTest::gtest_main yaml-cpp::yaml-cpp)
@@ -130,13 +130,14 @@ if(SITE_TESTBED_BUILD_TESTS AND BUILD_TESTING)
       TWO_BOXES_YAML="${CMAKE_CURRENT_SOURCE_DIR}/test/data/two_boxes.yaml"
       EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
     set(test_properties TIMEOUT 300)
-    if(name STREQUAL "realtime_runner")  # its runs are paced by the wall clock: not beside other tests
+    if(name MATCHES "^(realtime_runner|live)$")  # runs paced by the wall clock: not beside other tests
       list(APPEND test_properties RUN_SERIAL TRUE)
     endif()
     gtest_discover_tests(test_${name} DISCOVERY_TIMEOUT 60 PROPERTIES ${test_properties})
   endforeach()
   target_include_directories(test_realtime_runner PRIVATE src)  # the real-time plant's own header
   target_include_directories(test_session_frames PRIVATE src)
+  target_include_directories(test_stream_server PRIVATE src)
   # the library exports none of mid360's symbols
   if(SITE_TESTBED_LINKER_EXCLUDE_LIBS AND CMAKE_NM)
     add_test(NAME library_exports_no_mid360_symbols

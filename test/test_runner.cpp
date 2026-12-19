@@ -449,6 +449,8 @@ TEST(Runner, SummaryAndRunLogAreWritten)
     ++states;
     EXPECT_GT(header.at("t").get<double>(), last_t);
     last_t = header.at("t").get<double>();
+    EXPECT_EQ(header.at("goal"), last_t < r.goals[0].time_s - 1e-9 ? 0 : 1) << "the goal's number at " << last_t;
+    EXPECT_EQ(header.at("contacts"), 0);
     ASSERT_EQ(blocks.size(), 3u);
     EXPECT_EQ(blocks[0].size(), 9u);  // the true base pose and joints
     EXPECT_EQ(blocks[1].size(), 9u);  // as measured

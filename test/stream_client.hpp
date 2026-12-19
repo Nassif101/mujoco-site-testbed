@@ -8,6 +8,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <string>
@@ -65,9 +66,13 @@ public:
         buffer_.erase(0, consumed);
         return true;
       }
-      if (closed || std::chrono::steady_clock::now() > end) return false;
+      if (closed) return false;
+      const double left = std::chrono::duration<double>(end - std::chrono::steady_clock::now()).count();
       pollfd p{fd_, POLLIN, 0};
-      if (::poll(&p, 1, 20) <= 0) continue;
+      if (::poll(&p, 1, static_cast<int>(1000.0 * std::clamp(left, 0.0, 1.0))) <= 0) {  // at least one look, also with no time
+        if (left <= 0.0) return false;
+        continue;
+      }
       char chunk[65536];
       const ssize_t n = recv(fd_, chunk, sizeof chunk, 0);
       if (n <= 0) closed = true;
@@ -80,7 +85,7 @@ public:
     const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(timeout_s);
     for (;;) {
       const double left = std::chrono::duration<double>(end - std::chrono::steady_clock::now()).count();
-      if (left <= 0.0 || !next(frame, left)) return false;
+      if (!next(frame, std::max(left, 0.0))) return false;
       if (wanted(frame)) return true;
       ++skipped;
     }

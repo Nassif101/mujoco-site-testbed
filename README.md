@@ -52,6 +52,8 @@ Use it from C++ without ROS (fast, repeatable runs), or through ROS 2 as a robot
 - **Run logs.** A compact binary format for a run's frames (state, scans, events), with its writer and reader
   ([run_log.hpp](include/site_testbed/run_log.hpp), [frames.hpp](include/site_testbed/frames.hpp)), for tools that
   record runs and play them back.
+- **Live sessions** ([live.hpp](include/site_testbed/live.hpp)): a controller on a scenario behind a TCP stream, for a
+  viewer that runs, pauses and steps it.
 - **Tools.**
   - `testbed_replay`: drives the robot open loop from recorded or scripted commands.
   - `testbed_export_model`: writes a scenario as one MJCF file for MuJoCo's `simulate`, and with `--known-map` the
@@ -203,6 +205,51 @@ robot or its panel to a worker, and the contact steps. `diverge` compares two ru
 builds of a controller, say): it names the first State frame at which their true base positions differ by more than
 `--tolerance-m` (1 mm by default; two seeds already start up to about 3 mm apart) or whose times differ, and the first
 goal whose result differs.
+
+### Live sessions
+
+`LiveSession` runs a controller for a client on the network, which chooses the scenario and starts, pauses and steps it:
+
+```cpp
+#include <atomic>
+
+#include "site_testbed/live.hpp"
+
+int main()
+{
+  Forward controller;  // as above; cycle()'s return value does not end a live run
+  site_testbed::LiveSession session({}, controller);  // port 7700 of this machine only, the lidar on
+  std::atomic<bool> stop{false};
+  session.serve(stop);
+}
+```
+
+[PROTOCOL.md](PROTOCOL.md) describes the stream. A client in Python that runs a scenario and prints where the robot is:
+
+```python
+import json, socket, struct
+
+stream = socket.create_connection(("localhost", 7700)).makefile("rwb")
+
+def send(**command):
+    text = json.dumps(command).encode()
+    body = struct.pack("<HI", 2, len(text)) + text + struct.pack("<I", 0)
+    stream.write(struct.pack("<I", len(body)) + body)
+    stream.flush()
+
+send(cmd="hello", schema=3)
+send(cmd="reset", scenario="v2_worker_crossing_nav")
+send(cmd="run", speed=1.0)
+while length := stream.read(4):
+    body = stream.read(struct.unpack("<I", length)[0])
+    kind, n = struct.unpack_from("<HI", body)
+    header = json.loads(body[6:6 + n])
+    if kind == 10:  # State: the first block starts with the true x, y, yaw
+        print(header["t"], struct.unpack_from("<3f", body, 6 + n + 8))
+```
+
+A controller that also derives from `LiveController` takes part in the stream: it describes itself, adds its status to
+every state and frames of its own (a route, a plan), and takes commands the session does not know (a goal).
 
 ## Quick start (ROS 2 Jazzy)
 

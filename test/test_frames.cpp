@@ -27,6 +27,16 @@ std::string bytes_of(const std::string & path)
 }
 }  // namespace
 
+TEST(Frames, TextThatIsNotUtf8IsMended)
+{
+  tb::FrameType type{};
+  json h;
+  std::vector<std::vector<float>> b;
+  size_t consumed = 0;
+  ASSERT_TRUE(tb::decode(tb::encode(tb::FrameType::Event, {{"reason", "bad \xff text"}}, {}), type, h, b, consumed));
+  EXPECT_EQ(h.at("reason"), "bad \xEF\xBF\xBD text");
+}
+
 TEST(Frames, RoundTrip)
 {
   const json header = {{"t", 1.5}, {"name", "door_105"}, {"nested", {{"a", {1, 2}}}}};

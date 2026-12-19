@@ -34,7 +34,8 @@ bool known(uint16_t t)
 
 std::string encode(FrameType type, const nlohmann::json & header, const std::vector<std::vector<float>> & blocks)
 {
-  const std::string text = header.dump();
+  // text that is not UTF-8 (an error's, say) is mended, not thrown at
+  const std::string text = header.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
   std::string body;
   put_u16(body, static_cast<uint16_t>(type));
   put_u32(body, static_cast<uint32_t>(text.size()));

@@ -25,8 +25,9 @@ public:
   // waiting at most `timeout_ms`. True: a client connected during this call.
   bool poll(int timeout_ms);
   bool connected() const { return client_ >= 0; }
-  // The client's commands (a Control frame's JSON) since the last call. A malformed frame, or one that announces more
-  // than 64 KiB, disconnects the client.
+  // The client's commands (a Control frame's JSON, not necessarily an object) since the last call. A malformed frame, or
+  // one that announces more than 64 KiB, disconnects the client. So does closing its sending side: it has left, and
+  // commands not yet taken are discarded.
   std::vector<nlohmann::json> take_controls();
   // Queues a frame for the client. A slow client's backlog is bounded: above `backlog_cap` bytes State, Scan, Plans and
   // Prediction frames are dropped and counted, the others still queue; a client far behind on those too is

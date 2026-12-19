@@ -70,7 +70,7 @@ public:
   struct BodyPose
   {
     std::string name;
-    double x = 0.0, y = 0.0, yaw = 0.0;
+    double x = 0.0, y = 0.0, z = 0.0, yaw = 0.0;  // its center and heading
   };
   // The reserved bodies moved since the reset, in name order.
   std::vector<BodyPose> reserved_positions() const;

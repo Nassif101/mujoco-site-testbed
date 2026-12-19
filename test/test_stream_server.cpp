@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "site_testbed/stream_server.hpp"
+#include "stream_server.hpp"
 
 #include "stream_client.hpp"
 
@@ -131,7 +131,7 @@ TEST(StreamServer, KeepsGoalAndEventFramesWhenTheBacklogIsFull)
   EXPECT_GT(dropped, 0);
   EXPECT_LT(dropped, 64);
   for (const auto type : {tb::FrameType::Goal, tb::FrameType::Event, tb::FrameType::Route, tb::FrameType::Hello})
-    server.send(tb::encode(type, {{"kept", true}}, {}));
+    server.send(tb::encode(type, {{"kept", true}}, {std::vector<float>(64 * 1024, 2.0f)}));  // as large as a state
   for (const auto type : {tb::FrameType::Scan, tb::FrameType::Plans, tb::FrameType::Prediction})
     server.send(tb::encode(type, {{"big", true}}, {std::vector<float>(1 << 18, 0.0f)}));
   EXPECT_EQ(server.dropped(), dropped + 3) << "scans, plans and predictions go over the cap";
@@ -139,7 +139,7 @@ TEST(StreamServer, KeepsGoalAndEventFramesWhenTheBacklogIsFull)
   int states = 0;
   std::vector<tb::FrameType> kept;
   Frame f;
-  for (int k = 0; k < 20000 && kept.size() < 4; ++k) {
+  for (int k = 0; k < 20000 && kept.size() < 4 && !client.closed; ++k) {
     server.poll(0);
     while (client.next(f, 0.0)) {
       if (f.type == tb::FrameType::State) ++states;
@@ -218,4 +218,35 @@ TEST(StreamServer, AFrameWithoutAClientGoesNowhere)
   ASSERT_TRUE(server.poll(1000));
   Frame f;
   EXPECT_FALSE(client.next(f, 0.1));
+}
+
+TEST(StreamServer, SendingToAClientThatHasLeftIsHarmless)
+{
+  tb::StreamServer server(0);
+  {
+    StreamClient client(server.port());
+    ASSERT_TRUE(server.poll(1000));
+  }
+  for (int i = 0; i < 100; ++i) server.send(state(i, 1000));  // the first send after the reset would raise SIGPIPE
+  EXPECT_FALSE(server.connected());
+}
+
+TEST(StreamServer, TheNextClientGetsNothingOfTheOneBefore)
+{
+  tb::StreamServer server(0, 1u << 20);
+  {
+    StreamClient client(server.port(), 8192);
+    ASSERT_TRUE(server.poll(1000));
+    for (int i = 0; i < 20; ++i) server.send(state(i, 64 * 1024));  // a backlog that ends inside a frame
+    client.control({{"cmd", "old"}});
+    server.poll(1000);  // read, and not taken
+  }
+  ASSERT_TRUE(poll_until(server, [&] { return !server.connected(); }));
+  StreamClient next(server.port());
+  ASSERT_TRUE(server.poll(1000));
+  EXPECT_TRUE(server.take_controls().empty());
+  server.send(state(77, 1));
+  Frame f;
+  ASSERT_TRUE(next.next(f));
+  EXPECT_EQ(f.header.at("i"), 77);
 }

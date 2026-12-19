@@ -5,6 +5,7 @@
 // motion planner, a scripted test. In lockstep (the default) the plant advances only when the controller steps it; in
 // real time (RunOptions::realtime) it runs on a thread of its own at 1x, and a controller that is late misses cycles.
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -63,14 +64,17 @@ public:
 
 private:
   friend RunResult run_scenario(const RunOptions & options, Controller & controller);
+  friend class LiveSession;
   // The runner's: in real time `realtime` runs the plant and observes; step() throws TimeLimitReached from
   // `time_limit_s` on.
   SimRobot(Plant & plant, std::function<void()> on_step, RealtimePlant * realtime, double time_limit_s);
+  void stand();  // for a cycle that took no step: 0.02 s under the last command with a zero twist
   Plant & plant_;
   std::function<void()> on_step_;
   RealtimePlant * realtime_ = nullptr;
   double time_limit_s_ = std::numeric_limits<double>::infinity();
   PlantCommand last_;
+  std::deque<PlantScan> * scans_ = nullptr;  // a live session's, which reads the plant's scans itself
 };
 
 class Controller

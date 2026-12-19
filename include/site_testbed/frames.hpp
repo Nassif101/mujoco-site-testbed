@@ -19,11 +19,11 @@ enum class FrameType : uint16_t
 {
   Hello = 1,    // the session or log header
   Control = 2,  // a client's command (a live stream)
-  Event = 3,    // goal_reached, failed, contact, timeout, fallback
+  Event = 3,    // an answer, or something that happened: contact, behind, error, ...
   State = 10,   // the plant's state each control cycle
   Plans = 11,   // a planner's trajectories
   Scan = 12,    // a lidar scan
-  Prediction = 13,  // a controller's solved plan (opt-in: a stream sends it only to clients that accept it)
+  Prediction = 13,  // a controller's predicted motion
   Goal = 20,    // a goal event
   Route = 21    // a route the robot follows
 };

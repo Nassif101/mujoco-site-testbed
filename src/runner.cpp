@@ -46,7 +46,14 @@ bool SimRobot::realtime() const { return realtime_ != nullptr; }
 long SimRobot::cycles_advanced() const { return realtime_ ? realtime_->cycles_advanced() : 1; }
 const PlantState & SimRobot::state() const { return realtime_ ? realtime_->state() : plant_.state(); }
 bool SimRobot::base_at_rest() const { return realtime_ ? realtime_->base_at_rest() : plant_.base_at_rest(); }
-std::optional<PlantScan> SimRobot::scan() { return realtime_ ? realtime_->scan() : plant_.scan(); }
+std::optional<PlantScan> SimRobot::scan()
+{
+  if (!scans_) return realtime_ ? realtime_->scan() : plant_.scan();
+  if (scans_->empty()) return std::nullopt;
+  PlantScan out = std::move(scans_->front());
+  scans_->pop_front();
+  return out;
+}
 const RobotProfile & SimRobot::profile() const { return plant_.profile(); }
 PlantMode SimRobot::mode() const { return plant_.mode(); }
 
@@ -60,6 +67,18 @@ void SimRobot::step(const PlantCommand & command, double dt)
   }
   plant_.step(command, dt);
   if (on_step_) on_step_();
+}
+
+void SimRobot::stand()
+{
+  PlantCommand idle = last_;  // the arm's trajectory or target in effect stays
+  idle.v = idle.omega = 0.0;
+  idle.stamp = now();
+  if (mode() == PlantMode::Ideal || idle.arm.joint_velocity) {
+    idle.arm = ArmReference{};
+    idle.arm.joint_velocity = Vec6::Zero();
+  }
+  step(idle, kIdleStepS);
 }
 
 Pose2 perturbed_start(const Pose2 & start, uint64_t seed)
@@ -152,16 +171,7 @@ RunResult run_scenario(const RunOptions & o, Controller & controller)
         result.end = "finished";
         break;
       }
-      if (robot.time() <= before) {  // a cycle that took no step: the robot still moves on in time
-        PlantCommand idle = robot.last_command();  // the arm's trajectory or target in effect stays
-        idle.v = idle.omega = 0.0;
-        idle.stamp = robot.now();
-        if (o.mode == PlantMode::Ideal || idle.arm.joint_velocity) {
-          idle.arm = ArmReference{};
-          idle.arm.joint_velocity = Vec6::Zero();
-        }
-        robot.step(idle, kIdleStepS);
-      }
+      if (robot.time() <= before) robot.stand();
     }
   } catch (const TimeLimitReached &) {
     result.end = "time limit";

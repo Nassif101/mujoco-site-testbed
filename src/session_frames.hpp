@@ -14,14 +14,15 @@ namespace site_testbed
 std::string connect_hello(PlantMode mode, const ScenarioCatalog & catalog);
 
 // A run's header: the scenario's world beyond the site, the robot's start and the goals. `options` joins it: what
-// reproduces the run besides the controller.
+// reproduces the run besides the controller. `controller`: its name in a run log, an object with "name" and what it says
+// of itself in a live session.
 nlohmann::json run_header(const Scenario & scenario, const Plant & plant, const Pose2 & start, const nlohmann::json & options,
                           const nlohmann::json & controller);
 
 // A live session's header: the run's, with the site's boxes (`site_boxes`) and the bodies that can be placed mid-run
 // (`reserved`), so that a client can draw the world without the site's files.
-std::string session_hello(const Scenario & scenario, const Plant & plant, const Pose2 & start, const nlohmann::json & options,
-                          const nlohmann::json & controller);
+nlohmann::json session_header(const Scenario & scenario, const Plant & plant, const Pose2 & start,
+                              const nlohmann::json & options, const nlohmann::json & controller);
 
 // The plant now. `extra` joins the header. Blocks: the true base x, y, yaw and arm joints; the same as measured; the
 // measured v, omega and joint velocities.

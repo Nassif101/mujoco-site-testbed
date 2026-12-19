@@ -563,7 +563,7 @@ void Plant::move_body(const std::string & name, const Eigen::Vector3d & center, 
   d_->mocap_quat[4 * id + 2] = 0.0;
   d_->mocap_quat[4 * id + 3] = std::sin(yaw / 2.0);
   mj_fwdPosition(m_, d_);
-  moved_[name] = {name, center.x(), center.y(), yaw};
+  moved_[name] = {name, center.x(), center.y(), center.z(), yaw};
 }
 
 std::vector<Plant::BodyPose> Plant::reserved_positions() const

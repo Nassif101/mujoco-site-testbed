@@ -80,15 +80,13 @@ TEST(SessionFrames, ARunsHeaderKeepsItsKeys)
 TEST(SessionFrames, AHelloListsEverySiteBoxWithItsTilt)
 {
   const World w("tilt_beam_nav");
-  const Decoded f(tb::session_hello(w.scenario, w.plant, w.scenario.start, {{"seed", 4}}, {{"name", "driver"}}));
-  EXPECT_EQ(f.type, tb::FrameType::Hello);
-  const json & h = f.header;
+  const json h = tb::session_header(w.scenario, w.plant, w.scenario.start, {{"seed", 4}}, {{"name", "driver"}});
   EXPECT_EQ(h.at("scenario"), "tilt_beam_nav");
   EXPECT_EQ(h.at("site"), "construction_site_v2");
   EXPECT_EQ(h.at("site_checksum").get<std::string>().rfind("sha256:", 0), 0u);
   EXPECT_EQ(h.at("seed"), 4);
   EXPECT_EQ(h.at("controller").at("name"), "driver");
-  // every static box of the model that belongs to the site, the ground apart
+  // every static box of the model that belongs to the site, the ground apart, where the model has it
   std::size_t in_model = 0;
   const mjModel * m = w.plant.model();
   for (int g = 0; g < m->ngeom; ++g) {
@@ -97,18 +95,25 @@ TEST(SessionFrames, AHelloListsEverySiteBoxWithItsTilt)
   }
   ASSERT_EQ(h.at("site_boxes").size(), in_model);
   ASSERT_GT(in_model, 600u);
-  for (const json & b : h.at("site_boxes")) {
-    const int g = mj_name2id(m, mjOBJ_GEOM, ("site/" + b.at("name").get<std::string>()).c_str());
+  const auto as_in_the_model = [&](const json & b, const std::string & geom) {
+    const int g = mj_name2id(m, mjOBJ_GEOM, geom.c_str());
     ASSERT_GE(g, 0) << b;
     for (int i = 0; i < 3; ++i) {
       ASSERT_NEAR(b.at("center").at(i).get<double>(), m->geom_pos[3 * g + i], 1e-6) << b;
       ASSERT_NEAR(b.at("size").at(i).get<double>(), 2.0 * m->geom_size[3 * g + i], 1e-6) << b;
     }
-    ASSERT_EQ(b.at("rpy").size(), 3u);
-  }
+    const auto axis = [](double angle, const Eigen::Vector3d & a) { return Eigen::AngleAxisd(angle, a); };
+    const Eigen::Quaterniond r = axis(b.at("rpy").at(2), Eigen::Vector3d::UnitZ()) *
+                                 axis(b.at("rpy").at(1), Eigen::Vector3d::UnitY()) *
+                                 axis(b.at("rpy").at(0), Eigen::Vector3d::UnitX());
+    const double * q = m->geom_quat + 4 * g;
+    ASSERT_LT(r.angularDistance(Eigen::Quaterniond(q[0], q[1], q[2], q[3])), 1e-5) << b;
+  };
+  for (const json & b : h.at("site_boxes")) as_in_the_model(b, "site/" + b.at("name").get<std::string>());
   // the scenario's own boxes: the beam leans
   const auto & boxes = h.at("boxes");
   EXPECT_EQ(boxes.size(), w.scenario.obstacles.size());
+  for (const json & b : boxes) as_in_the_model(b, "scenario/" + b.at("name").get<std::string>());
   EXPECT_TRUE(std::any_of(boxes.begin(), boxes.end(), [](const json & b) {
     return std::abs(b.at("rpy").at(0).get<double>()) + std::abs(b.at("rpy").at(1).get<double>()) > 0.1;
   }));
@@ -120,10 +125,13 @@ TEST(SessionFrames, AHelloListsEverySiteBoxWithItsTilt)
 TEST(SessionFrames, ABoxTheMapLacksIsMarked)
 {
   const World w("v2_unknown_pallet_nav");
-  const Decoded f(tb::session_hello(w.scenario, w.plant, w.scenario.start, json::object(), json::object()));
-  ASSERT_EQ(f.header.at("boxes").size(), 1u);
-  EXPECT_EQ(f.header.at("boxes").at(0).at("name"), "pallet");
-  EXPECT_EQ(f.header.at("boxes").at(0).at("known"), false);
+  const json h = tb::session_header(w.scenario, w.plant, w.scenario.start, json::object(), json::object());
+  ASSERT_EQ(h.at("boxes").size(), 1u);
+  EXPECT_EQ(h.at("boxes").at(0).at("name"), "pallet");
+  EXPECT_EQ(h.at("boxes").at(0).at("known"), false);
+  const World tilt("tilt_beam_nav");
+  EXPECT_EQ(tb::session_header(tilt.scenario, tilt.plant, tilt.scenario.start, json::object(), json::object())
+              .at("boxes").at(0).at("known"), true);
 }
 
 TEST(SessionFrames, AStateHasTheTruePoseTheMeasuredAndTheTwist)
@@ -131,6 +139,7 @@ TEST(SessionFrames, AStateHasTheTruePoseTheMeasuredAndTheTwist)
   World w("v2_worker_crossing_nav", tb::PlantMode::Realistic, 0.1);
   tb::PlantCommand c;
   c.v = 0.4;
+  c.omega = 0.3;
   for (int i = 0; i < 50; ++i) {
     c.stamp = w.plant.state().t;
     w.plant.step(c, 0.02);
@@ -141,7 +150,9 @@ TEST(SessionFrames, AStateHasTheTruePoseTheMeasuredAndTheTwist)
   EXPECT_EQ(f.header.at("contacts"), 0);
   EXPECT_EQ(f.header.at("controller").at("status"), "ok");
   ASSERT_EQ(f.header.at("movers").size(), w.scenario.movers.size());
-  EXPECT_EQ(f.header.at("movers").at(0).at(0), w.scenario.movers[0].name);
+  const auto mover = w.plant.mover_positions().at(0);
+  EXPECT_EQ(f.header.at("movers").at(0), (json{mover.first, mover.second.x(), mover.second.y()}));
+  EXPECT_NE(mover.second.x(), mover.second.y());
   ASSERT_EQ(f.blocks.size(), 3u);
   ASSERT_EQ(f.blocks[0].size(), 9u);
   ASSERT_EQ(f.blocks[1].size(), 9u);
@@ -153,6 +164,21 @@ TEST(SessionFrames, AStateHasTheTruePoseTheMeasuredAndTheTwist)
   EXPECT_FLOAT_EQ(f.blocks[1][0], static_cast<float>(seen.base.x));
   EXPECT_GT(f.blocks[0][0] - f.blocks[1][0], 0.02f) << "the measured state is 0.1 s behind the true one";
   EXPECT_FLOAT_EQ(f.blocks[2][0], static_cast<float>(seen.v));
+  EXPECT_FLOAT_EQ(f.blocks[2][1], static_cast<float>(seen.omega));
+  EXPECT_NE(seen.omega, truth.omega);
+}
+
+TEST(SessionFrames, AStateHasTheContactsAndTheClearance)
+{
+  World w("v2_open_yard_nav");
+  tb::GroundTruth truth;
+  EXPECT_TRUE(Decoded(tb::state_frame(w.plant, truth, json::object())).header.at("min_clearance_m").is_null())
+    << "nothing near";
+  truth.min_clearance_m = 0.25;
+  truth.contacts.resize(2);
+  const Decoded f(tb::state_frame(w.plant, truth, json::object()));
+  EXPECT_EQ(f.header.at("min_clearance_m"), 0.25);
+  EXPECT_EQ(f.header.at("contacts"), 2);
 }
 
 TEST(SessionFrames, AStateNamesTheBodiesThatWereMoved)
@@ -162,7 +188,7 @@ TEST(SessionFrames, AStateNamesTheBodiesThatWereMoved)
   w.plant.move_body("reserved/0", {1.0, -2.0, 0.9}, 0.5);
   const Decoded f(tb::state_frame(w.plant, w.plant.ground_truth(), json::object()));
   ASSERT_EQ(f.header.at("bodies").size(), 1u);
-  EXPECT_EQ(f.header.at("bodies").at(0), (json{"reserved/0", 1.0, -2.0, 0.5}));
+  EXPECT_EQ(f.header.at("bodies").at(0), (json{"reserved/0", 1.0, -2.0, 0.9, 0.5}));
 }
 
 TEST(SessionFrames, AScanHasItsPointsInTheMapFrame)
@@ -208,7 +234,9 @@ TEST(SessionFrames, AScanHasItsPointsInTheMapFrame)
       if (std::abs(distance) < 0.08) ++on_surface;
     }
     ASSERT_EQ(f.blocks[1][i], static_cast<float>(scan->cls[i]));
+    ASSERT_EQ(f.blocks[2][i], scan->dt[i]);
   }
+  EXPECT_GT(scan->dt.back(), 0.05f) << "times that tell the casts apart";
   EXPECT_GT(ground, 100u);
   EXPECT_GT(site, 100u);
   EXPECT_GE(on_surface, site * 99 / 100);
