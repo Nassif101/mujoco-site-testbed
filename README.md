@@ -53,7 +53,7 @@ Use it from C++ without ROS (fast, repeatable runs), or through ROS 2 as a robot
   ([run_log.hpp](include/site_testbed/run_log.hpp), [frames.hpp](include/site_testbed/frames.hpp)), for tools that
   record runs and play them back.
 - **Live sessions** ([live.hpp](include/site_testbed/live.hpp)): a controller on a scenario behind a TCP stream, for a
-  viewer that runs, pauses and steps it.
+  viewer that runs, pauses and steps it, such as [mujoco-unity-viewer](https://github.com/Nassif101/mujoco-unity-viewer).
 - **Tools.**
   - `testbed_replay`: drives the robot open loop from recorded or scripted commands.
   - `testbed_export_model`: writes a scenario as one MJCF file for MuJoCo's `simulate`, and with `--known-map` the
